@@ -24,8 +24,11 @@
 
 ```text
 lwe-torus-grokking/
-├── README.md                          # 프로젝트 개요, 구조, 환경 셋업, GitHub 푸시 가이드
-├── pyproject.toml                     # uv / pip 의존성 정의 (Blackwell Pro 6000 / CUDA 12.8+ 호환)
+├── AGENTS.md                          # AI 세션 진입 계약서 (현재 상태, 10대 규칙, 실행 순서)
+├── CLAUDE.md                          # Claude Code용 AGENTS.md 포인터
+├── RESEARCH_LOG.md                    # 세션 간 실험 결과·의사결정 누적 기록장
+├── README.md                          # 프로젝트 개요, 구조, Blackwell 환경 셋업
+├── pyproject.toml                     # uv / pip 의존성 정의
 ├── .gitignore                         # 캐시, 체크포인트, 대용량 실험 로그 제외
 ├── docs/
 │   ├── 01_research_background.md      # 1. 연구 배경, 문제의식, 연구 질문(RQ1~RQ4), 4일 전략
@@ -33,7 +36,8 @@ lwe-torus-grokking/
 │   ├── 03_theoretical_background.md   # 3. 이론적 배경 및 수학 증명 (Sawtooth Fourier, π²/6 SNR 정리 등)
 │   ├── 04_ideas_and_methodology.md    # 4. 핵심 아이디어 5선 및 전체 알고리즘 의사코드
 │   ├── 05_experimental_protocol.md    # 5. 초구체적 실험 설계서 (Exp 1~7, 그리드, CLI, 96시간 타임라인)
-│   └── 06_result_interpretation.md    # 6. 실험 결과별 상세 해석 매트릭스 및 반전/예외 대응 가이드
+│   ├── 06_result_interpretation.md    # 6. 실험 결과별 상세 해석 매트릭스 및 반전/예외 대응 가이드
+│   └── 07_implementation_spec.md      # 7. 무모호성 구현 계약서 (원문 Alg.1 전문, 커스텀 Transformer, 단위테스트 기준)
 ├── configs/
 │   ├── pillar1_torus_sweep.yaml       # Pillar 1 전체 하이퍼파라미터 및 실험 그리드
 │   └── pillar2_grokking_xai.yaml      # Pillar 2 트랜스포머 학습 + XAI 프로브 전체 설정
@@ -45,35 +49,37 @@ lwe-torus-grokking/
 
 ## 3. 문서 읽는 순서
 
-1. **[docs/01_research_background.md](docs/01_research_background.md)** — 왜 지금 이 문제를 푸는지, 핵심 연구 질문(RQ1–RQ4)과 프로젝트 범위
-2. **[docs/02_prior_work_survey.md](docs/02_prior_work_survey.md)** — SALSA → PICANTE → VERDE → FRESCA → Cool & Cruel → `2604.03903` 계보와 Grokking/MI·원형통계 선행연구의 정확한 빈틈
-3. **[docs/03_theoretical_background.md](docs/03_theoretical_background.md)** — 유클리드 $L_2$ 붕괴 정리, 원환면 $\frac{\pi^2}{6}$ SNR 우위 증명, Forward-Peeling 지수 분산 붕괴, Angular Embedding 원점 붕괴 및 푸리에 회로 이론
-4. **[docs/04_ideas_and_methodology.md](docs/04_ideas_and_methodology.md)** — 제안 알고리즘 4종(Torus-Score, Torus-Forward-Peeling, Joint Torus Opt, Hybrid) + `ORA`/Ring-LWE + MI 진행 척도 6종 및 White-Box XAI 구별자
-5. **[docs/05_experimental_protocol.md](docs/05_experimental_protocol.md)** — **실험 1~7의 모든 파라미터·시드·명령어·예상 VRAM/소요시간·Day 1~4 시간표·디버깅 가드레일**
-6. **[docs/06_result_interpretation.md](docs/06_result_interpretation.md)** — 모든 실험 결과 케이스(이상적 성공 / 부분 성공 / 역설적 결과 / 실패)별 수학적 해석과 즉시 실행할 진단 프로토콜
+- **AI 에이전트(콜드 스타트 세션)**: **`AGENTS.md` → `docs/07_implementation_spec.md` → `docs/05_experimental_protocol.md` → `docs/06_result_interpretation.md`** 순서로 읽고 바로 구현 착수.
+- **연구자(사람)**:
+  1. [docs/01_research_background.md](docs/01_research_background.md) — 연구 배경 및 RQ1–RQ4
+  2. [docs/02_prior_work_survey.md](docs/02_prior_work_survey.md) — 선행연구 계보 및 빈틈 대조표
+  3. [docs/03_theoretical_background.md](docs/03_theoretical_background.md) — 수학적 정리 및 증명
+  4. [docs/04_ideas_and_methodology.md](docs/04_ideas_and_methodology.md) — 핵심 아이디어 5선 및 알고리즘
+  5. [docs/05_experimental_protocol.md](docs/05_experimental_protocol.md) — Exp 1–7 프로토콜 및 96시간 일정
+  6. [docs/06_result_interpretation.md](docs/06_result_interpretation.md) — 결과 케이스별 해석 및 프레이밍
+  7. [docs/07_implementation_spec.md](docs/07_implementation_spec.md) — 코드 구현 세부 계약서 및 단위 테스트 기준
 
 ---
 
-## 4. 원격 GitHub 레포지토리 연결 방법 (초기 1회)
+## 4. GPU 서버 (RTX PRO 6000 Blackwell 등) 환경 셋업
 
-현재 로컬 Git 레포지토리(`main` 브랜치)는 이미 초기화 및 초기 커밋되어 있습니다. GitHub 웹에서 빈 레포지토리(예: `lwe-torus-grokking`, README/gitignore 체크 해제)를 만든 뒤 아래 3줄을 실행하세요:
-
-```bash
-cd /home/ddddewang/Desktop/lwe-torus-grokking
-git remote add origin git@github.com:minjunjee/lwe-torus-grokking.git
-git push -u origin main
-```
-
----
-
-## 5. GPU 서버(RTX PRO 6000 Blackwell 등) 환경 셋업 (실험 착수 시)
-
-> **주의**: 현재 단계에서는 문서·설정만 작성되었으며 실험은 아직 실행하지 않았습니다.
+> **주의**: 현재 단계(`Phase 0`)에서는 문서·설정·구현 사양서만 완비되었으며 실험은 아직 실행하지 않았습니다.
 
 ```bash
 git clone git@github.com:minjunjee/lwe-torus-grokking.git
 cd lwe-torus-grokking
-uv sync
-# CUDA 12.8+ (Blackwell sm_120 지원 PyTorch nightly/cu128) 확인:
-python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+
+# 1. 가상환경 생성 및 기본 의존성 설치
+uv venv --python 3.11
+source .venv/bin/activate
+
+# 2. RTX PRO 6000 Blackwell (sm_120) 전용 CUDA 12.8+ PyTorch 설치
+uv pip install torch --index-url https://download.pytorch.org/whl/cu128
+# (Ampere/Ada 등 기존 GPU는 일반 `uv sync` 또는 cu124 휠 사용 가능)
+
+# 3. 나머지 패키지 설치
+uv pip install numpy scipy matplotlib seaborn pyyaml tqdm pandas pytest ruff
+
+# 4. GPU 커널 정상 작동 확인 (no kernel image 오류 체크)
+python -c "import torch; print(torch.__version__, torch.cuda.get_device_name(0)); x=torch.randn(1024,1024,device='cuda'); print('matmul OK:', (x@x).norm().item())"
 ```
