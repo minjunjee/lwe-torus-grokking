@@ -283,11 +283,6 @@ def augment_ora_samples(
         return A_out, b_out
 
     if mode == "hadamard_block_w4_4x":
-        H4 = torch.tensor(
-            [[1, 1, 1, 1], [1, -1, 1, -1], [1, 1, -1, -1], [1, -1, -1, 1]],
-            dtype=torch.int64,
-            device=dev,
-        )
         A_out = torch.empty((4 * m0, k), dtype=torch.float32, device=dev)
         b_out = torch.empty((4 * m0,), dtype=torch.int64, device=dev)
 
@@ -296,11 +291,15 @@ def augment_ora_samples(
             e = min(s + chunk_blks, m0)
             nb = e - s
             idx = torch.randint(0, m0, (nb, 4), generator=gen, device=dev)
-            A_blk = A0_i64[idx]  # (nb, 4, k)
-            b_blk = b0_i64[idx]  # (nb, 4)
-            # Multiply H4 (4,4) with each block
-            A_mix = torch.einsum("ij,bjk->bik", H4, A_blk).reshape(4 * nb, k)
-            b_mix = torch.einsum("ij,bj->bi", H4, b_blk).reshape(4 * nb)
+            a0, a1, a2, a3 = A0_i64[idx[:, 0]], A0_i64[idx[:, 1]], A0_i64[idx[:, 2]], A0_i64[idx[:, 3]]
+            b0, b1, b2, b3 = b0_i64[idx[:, 0]], b0_i64[idx[:, 1]], b0_i64[idx[:, 2]], b0_i64[idx[:, 3]]
+            # Exact H_4 Walsh-Hadamard transform in int64 (CUDA-safe, zero einsum)
+            A_mix = torch.stack(
+                [a0 + a1 + a2 + a3, a0 - a1 + a2 - a3, a0 + a1 - a2 - a3, a0 - a1 - a2 + a3], dim=1
+            ).reshape(4 * nb, k)
+            b_mix = torch.stack(
+                [b0 + b1 + b2 + b3, b0 - b1 + b2 - b3, b0 + b1 - b2 - b3, b0 - b1 - b2 + b3], dim=1
+            ).reshape(4 * nb)
             A_out[4 * s : 4 * e] = wrap_q(A_mix, q).to(torch.float32)
             b_out[4 * s : 4 * e] = wrap_q(b_mix, q)
         return A_out, b_out

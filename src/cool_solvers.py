@@ -102,44 +102,49 @@ def _batch_coherence_after_peel(
 def compute_step0_snr_diagnostics(
     A_f32: torch.Tensor, b_i64: torch.Tensor, s_true: torch.Tensor, q: int
 ) -> Dict[str, float]:
-    """Compute exact Step-0 empirical SNR of Euclidean correlation vs Von Mises score (Theorem 3.2)."""
+    """Compute exact Step-0 per-sample empirical SNR of Euclidean correlation vs Von Mises score (Theorem 3.2)."""
     m, k = A_f32.shape
     s_t = s_true.to(A_f32.device)
     active_mask = s_t != 0
     zero_mask = s_t == 0
     if active_mask.sum() == 0 or zero_mask.sum() == 0:
-        return {"snr_euc": float("nan"), "snr_vm": float("nan"), "snr_ratio": float("nan")}
+        return {"ols_mean_active": float("nan"), "snr_euc": float("nan"), "snr_vm": float("nan"), "snr_ratio": float("nan")}
 
-    y_f32 = b_i64.to(torch.float32)
-    sin_th = torch.sin(centered_angles_f32(b_i64, q))
+    y_f64 = b_i64.to(torch.float64)
+    sin_th_f64 = torch.sin(centered_angles_f32(b_i64, q)).to(torch.float64)
 
-    # Per-column empirical correlations averaged over m samples
-    # For single-sample SNR, compute sample mean and sample variance across columns or per-sample moments.
-    # Here we compute the exact column-statistic SNR across the k columns:
-    # mean(stat_j * sign(s_j) | s_j != 0)^2 / var(stat_j | s_j == 0)
-    col_var = A_f32.var(dim=0, unbiased=False).clamp_min(1e-8)
-    euc_coef = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
-    vm_stat = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
+    col_var = A_f32.to(torch.float64).var(dim=0, unbiased=False).clamp_min(1e-8)
+    euc_sum = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
+    vm_sum = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
+    y_sq_mean = float((y_f64 * y_f64).mean().item())
+    sin_sq_mean = float((sin_th_f64 * sin_th_f64).mean().item())
+
     chunk = 500_000
     for s in range(0, m, chunk):
         e = min(s + chunk, m)
         Ac = A_f32[s:e].to(torch.float64)
-        euc_coef.addmv_(Ac.T, y_f32[s:e].to(torch.float64))
-        vm_stat.addmv_(Ac.T, sin_th[s:e].to(torch.float64))
-    euc_coef = (euc_coef / float(m)) / col_var.to(torch.float64)
-    vm_stat = vm_stat / float(m)
+        euc_sum.addmv_(Ac.T, y_f64[s:e])
+        vm_sum.addmv_(Ac.T, sin_th_f64[s:e])
+
+    euc_mean = euc_sum / float(m)       # E[a_j * y]
+    vm_mean = vm_sum / float(m)         # E[a_j * sin(theta)]
+    ols_coef = euc_mean / col_var
 
     s_sign = torch.sign(s_t[active_mask].to(torch.float64))
-    mu_euc = float((euc_coef[active_mask] * s_sign).mean().item())
-    var_euc = float(euc_coef[zero_mask].var(unbiased=True).item()) + 1e-30
-    snr_euc = (mu_euc ** 2) / var_euc
+    mu_ols = float((ols_coef[active_mask] * s_sign).mean().item())
+    mu_euc = float((euc_mean[active_mask] * s_sign).mean().item())
+    mu_vm = float((vm_mean[active_mask] * s_sign).mean().item())
 
-    mu_vm = float((vm_stat[active_mask] * s_sign).mean().item())
-    var_vm = float(vm_stat[zero_mask].var(unbiased=True).item()) + 1e-30
-    snr_vm = (mu_vm ** 2) / var_vm
+    # Exact per-sample null variance: Var(a_j * y | s_j=0) = E[a_j^2] * E[y^2]
+    sigma_a2 = float(col_var[zero_mask].mean().item())
+    var_euc_per_sample = sigma_a2 * y_sq_mean
+    var_vm_per_sample = sigma_a2 * sin_sq_mean
+
+    snr_euc = (mu_euc ** 2) / max(var_euc_per_sample, 1e-30)
+    snr_vm = (mu_vm ** 2) / max(var_vm_per_sample, 1e-30)
 
     return {
-        "ols_mean_active": mu_euc,
+        "ols_mean_active": mu_ols,
         "snr_euc": snr_euc,
         "snr_vm": snr_vm,
         "snr_ratio": snr_vm / max(snr_euc, 1e-30),
