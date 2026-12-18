@@ -36,9 +36,11 @@ exp1_main:
     c_cruel: 34                 # k_cool = 222
     sigma_cool_ratio: 0.23      # sigma_cool = ratio * q / sqrt(12)
     sigma_e_ratio: 0.90         # sigma_e    = ratio * q / sqrt(12)
-    binary_h_cool: [20, 26, 32, 38, 45, 52, 60, 68]
-    ternary_h_cool: [20, 30, 40, 48, 56]
-    sample_budgets_m: [250000, 500000, 1000000, 2000000, 4000000, 10000000]
+    binary_h_cool: [20, 26, 32, 38, 45, 52, 60, 68, 76]
+    ternary_h_cool: [20, 30, 40, 48, 56, 64]
+    sample_budgets_m: [250000, 500000, 1000000, 2000000, 4000000]
+    frontier_10m_binary_h_cool: [45, 52, 60, 68, 76]
+    frontier_10m_ternary_h_cool: [48, 56, 64]
 
   setting_B_256_12:             # Exact match to 2604.03903 Table 17
     n: 256

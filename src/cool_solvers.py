@@ -64,6 +64,17 @@ def _chunked_vm_score_f32(
     return acc / (float(m) * col_std[active_idx])
 
 
+def _matvec_int64(A_f32: torch.Tensor, s_i64: torch.Tensor, chunk_size: int = 1_000_000) -> torch.Tensor:
+    """Compute exact integer matrix-vector product A @ s in float64 chunks (avoids full float64 matrix allocation)."""
+    m = A_f32.shape[0]
+    out = torch.empty(m, dtype=torch.int64, device=A_f32.device)
+    s_f64 = s_i64.to(torch.float64)
+    for st in range(0, m, chunk_size):
+        en = min(st + chunk_size, m)
+        out[st:en] = torch.mv(A_f32[st:en].to(torch.float64), s_f64).round().to(torch.int64)
+    return out
+
+
 def _circular_coherence(b_i64: torch.Tensor, q: int) -> float:
     """Compute observable circular coherence R_bar(b) = mean(cos(2*pi*b/q))."""
     return float(torch.cos(centered_angles_f32(b_i64, q)).mean().item())
@@ -113,7 +124,8 @@ def compute_step0_snr_diagnostics(
     y_f64 = b_i64.to(torch.float64)
     sin_th_f64 = torch.sin(centered_angles_f32(b_i64, q)).to(torch.float64)
 
-    col_var = A_f32.to(torch.float64).var(dim=0, unbiased=False).clamp_min(1e-8)
+    col_sum = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
+    col_sq_sum = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
     euc_sum = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
     vm_sum = torch.zeros(k, dtype=torch.float64, device=A_f32.device)
     y_sq_mean = float((y_f64 * y_f64).mean().item())
@@ -123,8 +135,13 @@ def compute_step0_snr_diagnostics(
     for s in range(0, m, chunk):
         e = min(s + chunk, m)
         Ac = A_f32[s:e].to(torch.float64)
+        col_sum += Ac.sum(dim=0)
+        col_sq_sum += (Ac * Ac).sum(dim=0)
         euc_sum.addmv_(Ac.T, y_f64[s:e])
         vm_sum.addmv_(Ac.T, sin_th_f64[s:e])
+
+    col_mean = col_sum / float(m)
+    col_var = (col_sq_sum / float(m) - col_mean * col_mean).clamp_min(1e-8)
 
     euc_mean = euc_sum / float(m)       # E[a_j * y]
     vm_mean = vm_sum / float(m)         # E[a_j * sin(theta)]
@@ -179,7 +196,7 @@ def solve_euclidean_linear(
         top_idx = torch.topk(coef.abs(), h_cool).indices
         s_hat[top_idx] = torch.where(coef[top_idx] >= 0, 1, -1).to(torch.int64)
 
-    res = wrap_q(b_i64 - torch.matmul(A_f32.to(torch.float64), s_hat.to(torch.float64)).round().to(torch.int64), q)
+    res = wrap_q(b_i64 - _matvec_int64(A_f32, s_hat), q)
     r_fin = _circular_coherence(res, q)
     return SolverResult(s_hat=s_hat, r_bar_init=r_init, r_bar_final=r_fin, wall_time_sec=time.perf_counter() - t0, extra={})
 
@@ -219,8 +236,10 @@ def solve_euclidean_stepwise(
             e = min(s + chunk, m)
             active_sum[s:e] = A_f32[s:e].to(torch.int64).sum(dim=1)
 
-    last_coef = None
-    last_active_idx = None
+    # Cache X^T b_primal whenever b_primal has not changed (exact same math, ~5x faster!)
+    all_idx = torch.arange(k, device=dev)
+    xty_primal_full = _chunked_xty_f64(A_f32, b_primal, all_idx)
+    primal_dirty = False
 
     while (effective_dual and int(active.sum().item()) > 0) or (
         (not effective_dual) and int(active.sum().item()) > h_cool
@@ -230,19 +249,19 @@ def solve_euclidean_stepwise(
 
         if use_dual:
             y = wrap_q(active_sum - b_primal, q)
+            xty_sub = _chunked_xty_f64(A_f32, y, active_idx)
         else:
-            y = b_primal
+            if primal_dirty:
+                xty_primal_full = _chunked_xty_f64(A_f32, b_primal, all_idx)
+                primal_dirty = False
+            xty_sub = xty_primal_full[active_idx]
 
         xtx_sub = xtx_full[active_idx][:, active_idx]
-        xty_sub = _chunked_xty_f64(A_f32, y, active_idx)
         eye = torch.eye(active_idx.numel(), dtype=torch.float64, device=dev) * 1e-8
         coef = torch.linalg.solve(xtx_sub + eye, xty_sub)
         max_abs = float(coef.abs().max().item())
         if max_abs > 0.0:
             coef = coef / max_abs
-
-        last_coef = coef
-        last_active_idx = active_idx
 
         j_local = int(torch.argmin(coef.abs()).item())
         j_global = int(active_idx[j_local].item())
@@ -253,6 +272,7 @@ def solve_euclidean_stepwise(
 
         if use_dual:
             b_primal = wrap_q(b_primal - A_f32[:, j_global].to(torch.int64), q)
+            primal_dirty = True
             g[j_global] = 1
             ones -= 1
         else:
@@ -270,7 +290,7 @@ def solve_euclidean_stepwise(
             final_coef = torch.linalg.solve(xtx_sub + eye, xty_sub)
             g[rem_idx] = torch.where(final_coef >= 0, 1, -1).to(torch.int64)
 
-    res = wrap_q(b_i64 - torch.matmul(A_f32.to(torch.float64), g.to(torch.float64)).round().to(torch.int64), q)
+    res = wrap_q(b_i64 - _matvec_int64(A_f32, g), q)
     r_fin = _circular_coherence(res, q)
     return SolverResult(s_hat=g, r_bar_init=r_init, r_bar_final=r_fin, wall_time_sec=time.perf_counter() - t0, extra={})
 
@@ -305,15 +325,28 @@ def solve_torus_score_dual_stepwise(
             e = min(s + chunk, m)
             active_sum[s:e] = A_f32[s:e].to(torch.int64).sum(dim=1)
 
+    all_idx = torch.arange(k, device=dev)
+    vm_primal_full = _chunked_vm_score_f32(A_f32, torch.sin(centered_angles_f32(b_primal, q)), all_idx, col_std)
+    primal_dirty = False
+
     while (effective_dual and int(active.sum().item()) > 0) or (
         (not effective_dual) and int(active.sum().item()) > h_cool
     ):
         use_dual = (ones > zeros) and effective_dual
         active_idx = torch.where(active)[0]
 
-        y = wrap_q(active_sum - b_primal, q) if use_dual else b_primal
-        sin_th = torch.sin(centered_angles_f32(y, q))
-        coef = _chunked_vm_score_f32(A_f32, sin_th, active_idx, col_std)
+        if use_dual:
+            y = wrap_q(active_sum - b_primal, q)
+            sin_th = torch.sin(centered_angles_f32(y, q))
+            coef = _chunked_vm_score_f32(A_f32, sin_th, active_idx, col_std)
+        else:
+            if primal_dirty:
+                vm_primal_full = _chunked_vm_score_f32(
+                    A_f32, torch.sin(centered_angles_f32(b_primal, q)), all_idx, col_std
+                )
+                primal_dirty = False
+            coef = vm_primal_full[active_idx]
+
         max_abs = float(coef.abs().max().item())
         if max_abs > 0.0:
             coef = coef / max_abs
@@ -327,6 +360,7 @@ def solve_torus_score_dual_stepwise(
 
         if use_dual:
             b_primal = wrap_q(b_primal - A_f32[:, j_global].to(torch.int64), q)
+            primal_dirty = True
             g[j_global] = 1
             ones -= 1
         else:
@@ -341,7 +375,7 @@ def solve_torus_score_dual_stepwise(
             final_coef = _chunked_vm_score_f32(A_f32, sin_th, rem_idx, col_std)
             g[rem_idx] = torch.where(final_coef >= 0, 1, -1).to(torch.int64)
 
-    res = wrap_q(b_i64 - torch.matmul(A_f32.to(torch.float64), g.to(torch.float64)).round().to(torch.int64), q)
+    res = wrap_q(b_i64 - _matvec_int64(A_f32, g), q)
     r_fin = _circular_coherence(res, q)
     return SolverResult(s_hat=g, r_bar_init=r_init, r_bar_final=r_fin, wall_time_sec=time.perf_counter() - t0, extra={})
 
@@ -464,10 +498,7 @@ def solve_torus_forward_peeling(
 
     if init_s_hat is not None:
         s_hat = init_s_hat.to(dev, dtype=torch.int64).clone()
-        b_cur = wrap_q(
-            b_i64 - torch.matmul(A_f32.to(torch.float64), s_hat.to(torch.float64)).round().to(torch.int64),
-            q,
-        )
+        b_cur = wrap_q(b_i64 - _matvec_int64(A_f32, s_hat), q)
         r_cur = _circular_coherence(b_cur, q)
         peeled_so_far = int((s_hat != 0).sum().item())
     else:
@@ -540,22 +571,27 @@ def _run_joint_torus_continuous(
     harmonics: Sequence[int] = (1,),
     seed: int = 0,
 ) -> torch.Tensor:
-    """Continuous torus optimization on T = R/qZ via cosine-annealed Adam."""
+    """Continuous torus optimization on T = R/qZ via exact chunked full-batch analytic-gradient Adam."""
+    del batch_size, seed  # Exact full-batch analytic gradient needs no stochastic minibatching
     dev = A_f32.device
     m, k = A_f32.shape
-    scale = (2.0 * math.pi) / float(q)
+    scale_f64 = (2.0 * math.pi) / float(q)
+    scale_f32 = float(scale_f64)
 
-    # Precompute angles in float64 -> float32 (exact for m <= 10M; ~8.8 GB max in 96GB VRAM)
     theta_b = centered_angles_f32(b_i64, q)  # (m,)
-    A_rad = (A_f32.to(torch.float64) * scale).to(torch.float32)  # (m, k)
 
-    c = torch.zeros(k, dtype=torch.float32, device=dev, requires_grad=True)
+    # For m <= 2M, cache A_rad (~<=1.77GB) once; for larger m (4M, 10M), compute chunked on the fly!
+    cache_rad = m <= 2_000_000
+    A_rad: Optional[torch.Tensor] = None
+    if cache_rad:
+        A_rad = torch.empty((m, k), dtype=torch.float32, device=dev)
+        for st in range(0, m, 500_000):
+            en = min(st + 500_000, m)
+            A_rad[st:en] = (A_f32[st:en].to(torch.float64) * scale_f64).to(torch.float32)
+
+    c = torch.zeros(k, dtype=torch.float32, device=dev, requires_grad=False)
     opt = torch.optim.Adam([c], lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.05)
-
-    use_full_batch = m <= 2_000_000
-    gen = torch.Generator(device=dev)
-    gen.manual_seed(seed)
 
     # Harmonic weights: 1/r^2 decay if multiple harmonics
     h_weights = [1.0 / (r * r) for r in harmonics]
@@ -564,36 +600,46 @@ def _run_joint_torus_continuous(
 
     lo, hi = (0.0, 1.0) if secret_type == "binary" else (-1.0, 1.0)
     anneal_start = max(1, int(steps * 0.67))
+    chunk = 1_000_000
+    inv_m = 1.0 / float(m)
+    inv_k = 1.0 / float(k)
 
-    for step in range(steps):
-        opt.zero_grad(set_to_none=True)
-        if use_full_batch:
-            a_b, th_b = A_rad, theta_b
-        else:
-            idx = torch.randint(0, m, (batch_size,), generator=gen, device=dev)
-            a_b, th_b = A_rad[idx], theta_b[idx]
-
-        residual = th_b - torch.mv(a_b, c)
-        loss = torch.zeros((), dtype=torch.float32, device=dev)
-        for r, wr in zip(harmonics, h_weights):
-            loss = loss + wr * (1.0 - torch.cos(float(r) * residual)).mean()
-
-        if l1_lambda > 0.0:
-            loss = loss + l1_lambda * c.abs().mean()
-
-        if bin_lambda_max > 0.0 and step >= anneal_start:
-            frac = float(step - anneal_start + 1) / float(max(1, steps - anneal_start))
-            lam_b = bin_lambda_max * frac
-            if secret_type == "binary":
-                disc_pen = (c.pow(2) * (1.0 - c).pow(2)).mean()
+    with torch.no_grad():
+        for step in range(steps):
+            grad = torch.zeros(k, dtype=torch.float32, device=dev)
+            if cache_rad and A_rad is not None:
+                res = theta_b - torch.mv(A_rad, c)
+                g_res = torch.zeros_like(res)
+                for r, wr in zip(harmonics, h_weights):
+                    g_res.add_(torch.sin(float(r) * res), alpha=-wr * float(r))
+                grad.addmv_(A_rad.T, g_res, alpha=inv_m)
             else:
-                disc_pen = (c.pow(2) * (1.0 - c.pow(2)).pow(2)).mean()
-            loss = loss + lam_b * disc_pen
+                for st in range(0, m, chunk):
+                    en = min(st + chunk, m)
+                    a_b = A_f32[st:en] * scale_f32
+                    res = theta_b[st:en] - torch.mv(a_b, c)
+                    g_res = torch.zeros_like(res)
+                    for r, wr in zip(harmonics, h_weights):
+                        g_res.add_(torch.sin(float(r) * res), alpha=-wr * float(r))
+                    grad.addmv_(a_b.T, g_res, alpha=inv_m)
 
-        loss.backward()
-        opt.step()
-        sched.step()
-        with torch.no_grad():
+            if l1_lambda > 0.0:
+                grad.add_(torch.sign(c), alpha=l1_lambda * inv_k)
+
+            if bin_lambda_max > 0.0 and step >= anneal_start:
+                frac = float(step - anneal_start + 1) / float(max(1, steps - anneal_start))
+                lam_b = bin_lambda_max * frac
+                if secret_type == "binary":
+                    # d/dc [c^2 (1 - c)^2] = 2 c (1 - c) (1 - 2c)
+                    grad.add_(2.0 * c * (1.0 - c) * (1.0 - 2.0 * c), alpha=lam_b * inv_k)
+                else:
+                    # d/dc [c^2 (1 - c^2)^2] = 2 c (1 - c^2) (1 - 3c^2)
+                    c2 = c * c
+                    grad.add_(2.0 * c * (1.0 - c2) * (1.0 - 3.0 * c2), alpha=lam_b * inv_k)
+
+            c.grad = grad
+            opt.step()
+            sched.step()
             c.clamp_(lo, hi)
 
     return c.detach()
@@ -637,7 +683,7 @@ def solve_joint_torus_opt(
         else:
             s_hat = torch.where(c.abs() >= 0.5, torch.sign(c), torch.zeros_like(c)).to(torch.int64)
 
-    res = wrap_q(b_i64 - torch.matmul(A_f32.to(torch.float64), s_hat.to(torch.float64)).round().to(torch.int64), q)
+    res = wrap_q(b_i64 - _matvec_int64(A_f32, s_hat), q)
     r_fin = _circular_coherence(res, q)
     return SolverResult(s_hat=s_hat, r_bar_init=r_init, r_bar_final=r_fin, wall_time_sec=time.perf_counter() - t0, extra={})
 
@@ -684,10 +730,7 @@ def solve_torus_hybrid(
 
     # Guard against non-convex warm-start trap: only keep warm-start if it strictly improves R_bar!
     if int((seed_s != 0).sum().item()) > 0:
-        res_seed = wrap_q(
-            b_i64 - torch.matmul(A_f32.to(torch.float64), seed_s.to(torch.float64)).round().to(torch.int64),
-            q,
-        )
+        res_seed = wrap_q(b_i64 - _matvec_int64(A_f32, seed_s), q)
         r_seed = _circular_coherence(res_seed, q)
         if r_seed <= r_init:
             seed_s.zero_()

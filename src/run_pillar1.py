@@ -175,6 +175,13 @@ def run_exp1_main(cfg: Dict[str, Any], device: str, max_m: int | None = None) ->
             # For ternary, skip binary-only euclidean_dual_stepwise duplicate and keep linear/stepwise + all torus
             t_methods = [nm for nm in methods if nm != "euclidean_dual_stepwise"]
             tasks.append(("setting_A_256_20", "ternary", kA, sA["log2_q"], sA["q"], sA["sigma_cool_ratio"], sA["sigma_e_ratio"], h, m, t_methods))
+    # High-density 10M frontier cells (matches 2604.03903 Table 18 high-m frontier)
+    if max_m is None or max_m >= 10_000_000:
+        for h in sA.get("frontier_10m_binary_h_cool", []):
+            tasks.append(("setting_A_256_20", "binary", kA, sA["log2_q"], sA["q"], sA["sigma_cool_ratio"], sA["sigma_e_ratio"], h, 10_000_000, methods))
+        t_methods = [nm for nm in methods if nm != "euclidean_dual_stepwise"]
+        for h in sA.get("frontier_10m_ternary_h_cool", []):
+            tasks.append(("setting_A_256_20", "ternary", kA, sA["log2_q"], sA["q"], sA["sigma_cool_ratio"], sA["sigma_e_ratio"], h, 10_000_000, t_methods))
 
     # Setting B
     sB = e1["setting_B_256_12"]
