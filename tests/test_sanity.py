@@ -72,35 +72,37 @@ def test_1_data_invariants() -> None:
 
 
 def test_2_theorem_3_1_and_3_2() -> None:
-    """Test 2: Empirical verification of Theorem 3.1 (OLS attenuation) and Theorem 3.2 (pi^2/6 SNR ratio)."""
-    k = 50
-    h = 15
+    """Test 2: Empirical verification of Theorem 3.1 (OLS attenuation) and Theorem 3.2 (finite-gamma & asymptotic pi^2/6 SNR ratio)."""
     q = 1048576
     scr = 0.23
     ser = 0.90
-    m = 300_000
 
-    _, gamma, _ = compute_gamma_delta(h, scr, ser)
-    kappa_theory = theoretical_ols_attenuation(gamma)
+    # Regime 1: moderate wrap-around (h=15, gamma=2.64) — checks exact finite-gamma correction
+    # Regime 2: heavy wrap-around    (h=32, gamma=4.12) — checks convergence to asymptotic pi^2/6 = 1.6449
+    for k, h, m in [(50, 15, 300_000), (80, 32, 800_000)]:
+        _, gamma, _ = compute_gamma_delta(h, scr, ser)
+        kappa_theory = theoretical_ols_attenuation(gamma)
+        ratio_theory = (math.pi ** 2 / 6.0) * (1.0 - (12.0 / (math.pi ** 2)) * math.exp(-gamma))
 
-    # Average over 5 independent secrets to reduce finite-k variance on the 35 zero columns
-    ols_means = []
-    ratios = []
-    for sid in range(5):
-        s_true = sample_sparse_secret(k, h, "binary", seed=100 + sid, device=DEVICE)
-        A_f32, b_i64 = generate_synthetic_cool_lwe(m, k, q, scr, ser, s_true, seed=200 + sid, device=DEVICE)
-        diag = compute_step0_snr_diagnostics(A_f32, b_i64, s_true, q)
-        ols_means.append(diag["ols_mean_active"])
-        ratios.append(diag["snr_ratio"])
+        ols_means = []
+        ratios = []
+        for sid in range(3):
+            s_true = sample_sparse_secret(k, h, "binary", seed=100 + h * 10 + sid, device=DEVICE)
+            A_f32, b_i64 = generate_synthetic_cool_lwe(m, k, q, scr, ser, s_true, seed=200 + h * 10 + sid, device=DEVICE)
+            diag = compute_step0_snr_diagnostics(A_f32, b_i64, s_true, q)
+            ols_means.append(diag["ols_mean_active"])
+            ratios.append(diag["snr_ratio"])
 
-    avg_ols = sum(ols_means) / len(ols_means)
-    avg_ratio = sum(ratios) / len(ratios)
-    rel_err = abs(avg_ols - kappa_theory) / max(abs(kappa_theory), 1e-12)
-    print(f"[Theorem 3.1] empirical OLS={avg_ols:.5f}, theory={kappa_theory:.5f} (rel_err={rel_err:.2%})")
-    print(f"[Theorem 3.2] empirical SNR_VM/SNR_Euc={avg_ratio:.4f}, theory pi^2/6={math.pi**2 / 6:.4f}")
-
-    assert rel_err < 0.08, f"OLS attenuation mismatch: {avg_ols} vs {kappa_theory}"
-    assert 1.50 <= avg_ratio <= 1.80, f"SNR ratio out of expected pi^2/6 range: {avg_ratio}"
+        avg_ols = sum(ols_means) / len(ols_means)
+        avg_ratio = sum(ratios) / len(ratios)
+        rel_ols = abs(avg_ols - kappa_theory) / max(abs(kappa_theory), 1e-12)
+        rel_rat = abs(avg_ratio - ratio_theory) / ratio_theory
+        print(
+            f"[h={h}, gamma={gamma:.2f}] OLS={avg_ols:.5f} vs {kappa_theory:.5f} ({rel_ols:.2%}) | "
+            f"SNR_ratio={avg_ratio:.4f} vs {ratio_theory:.4f} ({rel_rat:.2%}, asymp pi^2/6={math.pi**2/6:.4f})"
+        )
+        assert rel_ols < 0.08, f"OLS attenuation mismatch at h={h}: {avg_ols} vs {kappa_theory}"
+        assert rel_rat < 0.05, f"SNR ratio mismatch at h={h}: {avg_ratio} vs {ratio_theory}"
 
 
 def test_3_noiseless_all_solvers() -> None:

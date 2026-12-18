@@ -56,19 +56,19 @@ $$\mathbb{E}[a_j y] = s_j \sigma_{\text{cool}}^2 \cdot 2 \sum_{r=1}^{\infty} (-1
 $$S_j^{\text{VM}} := \frac{1}{m} \sum_{i=1}^m a_{ij} \sin\!\left(\frac{2\pi b_i}{q}\right)$$
 로 정의하자. 랩어라운드 영역($\gamma \gtrsim 2$, 즉 $\Sigma_{\text{tot}} \gtrsim 0.32 q$)에서 단일 샘플당 신호대잡음비 $\mathrm{SNR}(T) := \frac{(\mathbb{E}[T \mid s_j=1])^2}{\mathrm{Var}(T \mid s_j=0)}$는 다음을 만족한다:
 1. **유클리드 상관 통계량** $T_j^{\text{Euc}} = \frac{1}{m}\sum_i a_{ij} y_i$:
-   $$\mathrm{SNR}_{\text{Euc}} = \frac{(2\sigma_{\text{cool}}^2 e^{-\gamma})^2}{\sigma_{\text{cool}}^2 (q^2/12)} \left(1 + O(e^{-3\gamma})\right) = \frac{48 \sigma_{\text{cool}}^2}{q^2} e^{-2\gamma} \left(1 + O(e^{-3\gamma})\right).$$
+   $$\mathrm{SNR}_{\text{Euc}} = \frac{(2\sigma_{\text{cool}}^2 e^{-\gamma})^2}{\sigma_{\text{cool}}^2 \left(\frac{q^2}{12} - \frac{q^2}{\pi^2} e^{-\gamma}\right)} \left(1 + O(e^{-3\gamma})\right) = \frac{48 \sigma_{\text{cool}}^2}{q^2} \frac{e^{-2\gamma}}{1 - \frac{12}{\pi^2}e^{-\gamma}} \left(1 + O(e^{-3\gamma})\right).$$
 2. **원환면 Von Mises 점수 통계량** $S_j^{\text{VM}}$:
    $$\mathrm{SNR}_{\text{VM}} = \frac{\left(\frac{2\pi}{q}\sigma_{\text{cool}}^2 e^{-\gamma}\right)^2}{\frac{1}{2}\sigma_{\text{cool}}^2} \left(1 + O(e^{-4\gamma})\right) = \frac{8\pi^2 \sigma_{\text{cool}}^2}{q^2} e^{-2\gamma} \left(1 + O(e^{-4\gamma})\right).$$
-3. **정확한 점근적 SNR 비율**:
-   $$\lim_{\gamma \to \infty} \frac{\mathrm{SNR}_{\text{VM}}}{\mathrm{SNR}_{\text{Euc}}} = \frac{8\pi^2}{48} = \frac{\pi^2}{6} \approx \mathbf{1.64493}.$$
-   즉, 동일한 신뢰수준에서 단일 좌표 판별에 필요한 샘플 수가 **약 39.2%($1 - 6/\pi^2$) 이론적으로 감소**하며, 별도의 $(X^\top X)^{-1}$ 역행렬 계산으로 인한 유한 샘플 분산 증폭도 발생하지 않는다.
+3. **정확한 유한-$\gamma$ 및 점근적 SNR 비율**:
+   $$\frac{\mathrm{SNR}_{\text{VM}}}{\mathrm{SNR}_{\text{Euc}}} = \frac{\pi^2}{6}\left(1 - \frac{12}{\pi^2} e^{-\gamma} + O(e^{-3\gamma})\right) \xrightarrow{\gamma \to \infty} \frac{\pi^2}{6} \approx \mathbf{1.64493}.$$
+   즉, 동일한 신뢰수준에서 단일 좌표 판별에 필요한 샘플 수가 점근적으로 **약 39.2%($1 - 6/\pi^2$) 이론적으로 감소**하며, 별도의 $(X^\top X)^{-1}$ 역행렬 계산으로 인한 유한 샘플 분산 증폭도 발생하지 않는다.
 
 #### 증명
 정리 3.1의 증명 중 $r=1$ 항에서 즉시 $\mathbb{E}[a_{ij} \sin(\frac{2\pi b_i}{q})] = \frac{2\pi}{q} s_j \sigma_{\text{cool}}^2 e^{-\gamma}$를 얻는다.
 $s_j = 0$일 때 $a_{ij}$와 $b_i$는 독립이므로, $\mathrm{Var}(a_{ij} \sin\theta_i) = \mathbb{E}[a_{ij}^2] \mathbb{E}[\sin^2\theta_i] = \sigma_{\text{cool}}^2 \cdot \frac{1}{2}(1 - \mathbb{E}[\cos(2\theta_i)]) = \frac{1}{2}\sigma_{\text{cool}}^2 (1 - e^{-4\gamma})$.
-반면 유클리드 통계량은 $s_j=0$일 때 $\mathrm{Var}(a_{ij} y_i) = \sigma_{\text{cool}}^2 \mathbb{E}[y_i^2]$. 톱니바퀴 푸리에 급수의 Parseval 항등식에서
-$$\mathbb{E}[y_i^2] = \frac{q^2}{\pi^2} \sum_{r=1}^{\infty} \frac{1}{r^2} \mathbb{E}\!\left[\sin^2(\omega_r Z_i)\right] = \frac{q^2}{2\pi^2} \sum_{r=1}^{\infty} \frac{1 - e^{-4r^2\gamma}}{r^2} \xrightarrow{\gamma \to \infty} \frac{q^2}{2\pi^2} \cdot \frac{\pi^2}{6} = \frac{q^2}{12}$$
-이다. 두 표현식의 비를 취하면 $\frac{8\pi^2 / q^2}{48 / q^2} = \frac{\pi^2}{6}$이 정확히 도출된다. $\blacksquare$
+반면 유클리드 통계량은 $s_j=0$일 때 $\mathrm{Var}(a_{ij} y_i) = \sigma_{\text{cool}}^2 \mathbb{E}[y_i^2]$. 톱니바퀴 푸리에 급수의 제곱 기댓값을 대각항($r=s$)과 인접 교차항($|r-s|=1$)으로 전개하면 $\mathbb{E}[\sin(\omega_r Z)\sin(\omega_s Z)] = \frac{1}{2}(e^{-(r-s)^2\gamma} - e^{-(r+s)^2\gamma})$ 및 $\sum_{r=1}^\infty \frac{1}{r(r+1)} = 1$에 의해
+$$\mathbb{E}[y_i^2] = \frac{q^2}{2\pi^2} \sum_{r=1}^{\infty} \frac{1 - e^{-4r^2\gamma}}{r^2} - \frac{q^2}{\pi^2} e^{-\gamma} \sum_{r=1}^{\infty} \frac{1}{r(r+1)} + O(q^2 e^{-4\gamma}) = \frac{q^2}{12}\left(1 - \frac{12}{\pi^2} e^{-\gamma}\right) + O(q^2 e^{-4\gamma})$$
+이다. 두 표현식의 비를 취하면 유한-$\gamma$ 보정식 $\frac{\pi^2}{6}(1 - \frac{12}{\pi^2}e^{-\gamma})$ 및 $\gamma \to \infty$ 극한 $\frac{\pi^2}{6}$이 정확히 도출된다. $\blacksquare$
 
 > **직관적 기하 해석**: 왜 유클리드 $y_i$가 원환면 $\sin\theta_i$보다 정확히 $\pi^2/6$배 손해를 보는가?
 > 톱니바퀴 함수 $y_i = \frac{q}{\pi}(\sin\theta_i - \frac{1}{2}\sin 2\theta_i + \frac{1}{3}\sin 3\theta_i - \cdots)$는 랩어라운드 영역에서 신호가 **전부 $r=1$ 기본 고조파**에 몰려 있음에도($r \ge 2$ 신호는 $e^{-r^2\gamma}$로 사실상 $0$), 유클리드 내적은 고차 고조파 $r \ge 2$의 **순수 잡음 에너지** $\sum_{r=2}^\infty \frac{1}{r^2} = \frac{\pi^2}{6} - 1 \approx 64.5\%$를 그대로 분산에 떠안기 때문입니다. 원환면 $\sin\theta_i$는 $r=1$ 매칭 필터(matched filter)로서 불필요한 고차 톱니바퀴 잡음을 완벽히 제거합니다.
