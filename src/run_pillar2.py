@@ -501,6 +501,7 @@ def run_exp4_unreduced_grokking(
     noise_filter: Optional[List[float]] = None,
     h_filter: Optional[List[int]] = None,
     r_filter: Optional[List[int]] = None,
+    skip_wd: bool = False,
 ) -> None:
     e4 = cfg["exp4_unreduced_grokking"]
     probe_cfg = {**cfg["global"], **cfg["probes"]}
@@ -571,7 +572,7 @@ def run_exp4_unreduced_grokking(
 
     # Weight decay ablation (h=4, sigma_e=3.0, R in [20, 100], wd in [0.0, 1e-2])
     wd_cfg = e4.get("weight_decay_ablation", {})
-    if wd_cfg.get("enabled", False) and (h_filter is None or 4 in h_filter):
+    if (not skip_wd) and wd_cfg.get("enabled", False) and (h_filter is None or 4 in h_filter):
         for wd_val in [float(x) for x in wd_cfg["values"]]:
             for R in [20, 100]:
                 for sid in range(min(2, n_sec)):
@@ -996,6 +997,7 @@ def main() -> None:
     parser.add_argument("--noise-filter", type=float, nargs="+", default=None)
     parser.add_argument("--h-filter", type=int, nargs="+", default=None)
     parser.add_argument("--r-filter", type=int, nargs="+", default=None)
+    parser.add_argument("--skip-wd", action="store_true")
     args = parser.parse_args()
 
     with open(args.config) as f:
@@ -1012,6 +1014,7 @@ def main() -> None:
             noise_filter=args.noise_filter,
             h_filter=args.h_filter,
             r_filter=args.r_filter,
+            skip_wd=args.skip_wd,
         )
     elif args.exp == "exp5a_model_scale":
         run_exp5a_model_scale(cfg, args.device)

@@ -143,10 +143,19 @@ def write_csv_rows(path: Path, rows: List[Dict[str, Any]]) -> None:
     if not rows:
         return
     fieldnames = list(rows[0].keys())
-    with open(path, "w", newline="") as f:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
+    tmp.replace(path)
+
+
+def load_existing_csv(path: Path) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
 
 
 def run_exp1_main(cfg: Dict[str, Any], device: str, max_m: int | None = None) -> None:
@@ -158,7 +167,13 @@ def run_exp1_main(cfg: Dict[str, Any], device: str, max_m: int | None = None) ->
     methods = list(cfg["solvers"]["baselines"]) + list(cfg["solvers"]["proposed"])
     out_path = Path("results/summaries/exp1_main.csv")
 
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, Any]] = load_existing_csv(out_path)
+    done_cells = {
+        (str(r["setting"]), str(r["secret_type"]), float(r["sigma_cool_ratio"]), int(r["h_cool"]), int(r["m"]))
+        for r in rows
+    }
+    if done_cells:
+        print(f"[Exp1] Resuming with {len(done_cells)} completed cells ({len(rows)} existing rows)")
     e1 = cfg["exp1_main"]
 
     # Build unified task list for Setting A (binary & ternary), Setting B (binary), Setting C (phase diagram)
@@ -210,6 +225,8 @@ def run_exp1_main(cfg: Dict[str, Any], device: str, max_m: int | None = None) ->
                 tasks.append(("setting_C_phase", "binary", sC["k_cool"], sC["log2_q"], sC["q"], scr, sC["sigma_e_ratio"], h, m, c_methods))
 
     for setting, stype, k, log2_q, q, scr, ser, h_cool, m, cell_methods in tqdm(tasks, desc="Exp1"):
+        if (str(setting), str(stype), float(scr), int(h_cool), int(m)) in done_cells:
+            continue
         sigma_tot_q, gamma, delta = compute_gamma_delta(h_cool, scr, ser)
         for sid in range(num_secrets):
             sec_seed = seed_base + sid * 1009 + h_cool * 31 + (0 if stype == "binary" else 77777)
@@ -325,7 +342,13 @@ def run_exp2_ora_audit(cfg: Dict[str, Any], device: str) -> None:
     methods = list(e2["solvers"])
     out_path = Path("results/summaries/exp2_ora_audit.csv")
 
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, Any]] = load_existing_csv(out_path)
+    done_cells = {
+        (round(float(r["sigma_e_ratio"]), 4), int(r["h_cool"]), int(r["m0"]))
+        for r in rows
+    }
+    if done_cells:
+        print(f"[Exp2-ORA] Resuming with {len(done_cells)} completed cells ({len(rows)} existing rows)")
     combos = [
         (ser, h_cool, m0)
         for ser in e2["sigma_e_ratios"]
@@ -333,6 +356,8 @@ def run_exp2_ora_audit(cfg: Dict[str, Any], device: str) -> None:
         for m0 in e2["base_m0"]
     ]
     for ser, h_cool, m0 in tqdm(combos, desc="Exp2-ORA"):
+        if (round(float(ser), 4), int(h_cool), int(m0)) in done_cells:
+            continue
         _, gamma, _ = compute_gamma_delta(h_cool, scr, ser)
         for sid in range(num_secrets):
             sec_seed = seed_base + 90000 + sid * 1009 + h_cool * 31
@@ -394,7 +419,13 @@ def run_exp3_ring_lwe(cfg: Dict[str, Any], device: str) -> None:
     methods = list(e3["solvers"])
     out_path = Path("results/summaries/exp3_ring_lwe.csv")
 
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, Any]] = load_existing_csv(out_path)
+    done_cells = {
+        (int(r["n"]), int(r["c_cruel"]), int(r["h_cool"]), int(r["m"]))
+        for r in rows
+    }
+    if done_cells:
+        print(f"[Exp3A-RingLWE] Resuming with {len(done_cells)} completed cells ({len(rows)} existing rows)")
     combos = [
         (n, c_ratio, h_cool, m)
         for n in e3["dimensions_n"]
@@ -405,6 +436,8 @@ def run_exp3_ring_lwe(cfg: Dict[str, Any], device: str) -> None:
     ]
     for n, c_ratio, h_cool, m in tqdm(combos, desc="Exp3A-RingLWE"):
         c_cruel = int(round(n * c_ratio))
+        if (int(n), int(c_cruel), int(h_cool), int(m)) in done_cells:
+            continue
         k = n - c_cruel
         for sid in range(num_secrets):
             sec_seed = seed_base + 120000 + sid * 1009 + n * 7 + h_cool * 31
