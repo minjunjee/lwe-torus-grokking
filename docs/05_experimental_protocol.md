@@ -38,8 +38,8 @@ src/
   - **Setting A (`2604.03903` Table 5 & 18 정확 매칭 — 핵심 전장)**:
     - $n=256, \log_2 q = 20$ ($q = 1,048,576$ 또는 소수 $q = 1,048,583$), $c = 34 \Rightarrow k = n - c = 222$
     - $\sigma_{\text{cool}} = 0.23 \cdot q/\sqrt{12}$, $\sigma_\epsilon = 0.90 \cdot q/\sqrt{12}$
-    - **이진 비밀키 ($s \in \{0,1\}^k$)**: $h_{\text{cool}} \in \{20, 26, 32, 38, 45, 52, 60, 68\}$ *(선행 연구는 52에서 2M 0/20, 20M 14/20! 우리는 60, 68까지 확장!)*
-    - **삼진 비밀키 ($s \in \{-1,0,+1\}^k$)**: $h_{\text{cool}} \in \{20, 30, 40, 48, 56\}$
+    - **이진 희소 벡터 ($s \in \{0,1\}^k$)**: $h_{\text{cool}} \in \{20, 26, 32, 38, 45, 52, 60, 68\}$ *(선행 연구는 52에서 2M 0/20, 20M 14/20; 본 벤치마크는 60, 68 경계까지 측정)*
+    - **삼진 희소 벡터 ($s \in \{-1,0,+1\}^k$)**: $h_{\text{cool}} \in \{20, 30, 40, 48, 56\}$
     - **샘플 수 예산 $m$**: $m \in \{250\text{K}, 500\text{K}, 1\text{M}, 2\text{M}, 4\text{M}, 10\text{M}\}$ *(20M 없이 1M–4M 구간에서 얼마나 압도하는지가 핵심! 여유 시 20M 1점 추가)*
   - **Setting B (`2604.03903` Table 17 정확 매칭 — 작은 모듈러스)**:
     - $n=256, \log_2 q = 12$ ($q = 4,093$), $c = 143 \Rightarrow k = 113$, $\sigma_{\text{cool}} = 0.30\, q/\sqrt{12}$, $\sigma_\epsilon = 0.88\, q/\sqrt{12}$
@@ -55,7 +55,7 @@ src/
   6. `P3: Joint-Torus-Opt` (Adam `lr=0.05`, 120 steps, cosine schedule, $\lambda_{\text{bin}}: 0 \to 0.05$ 후반 40스텝 어닐링)
   7. `P4: Torus-Hybrid` (`P3` 초기화 → `P2` + 1-Swap Polish)
   - *추가 아블레이션 2종*: (i) **`P2-UnknownH`** ($h_{\text{cool}}$ 미지 상태 자동 정지), (ii) **`P3-2Harmonic`** ($r=1,2$ 2차 고조파 Wrapped-Gaussian).
-- **반복 시드**: 각 셀당 **20개의 독립 비밀키** (`seed = 0..19` — `2604.03903` Table 5와 정확히 동일한 20-secret 평가 프로토콜!).
+- **반복 시드**: 각 셀당 **20개의 독립 합성 희소 벡터** (`seed = 0..19` — `2604.03903` Table 5와 동일한 20-instance 평가 프로토콜).
 - **기록 지표 (CSV 스키마)**:
   `setting, secret_type, k, log2_q, sigma_cool_ratio, sigma_e_ratio, h_cool, m, method, secret_id, exact_recovery (0/1), hamming_error, f1_score, R_bar_init, R_bar_final, snr_step0_ratio, wall_time_sec`
 - **Blackwell 96GB 실행 예산**:
@@ -97,15 +97,15 @@ src/
 
 ---
 
-## 5.3 Pillar 2 상세 실험 설계 (Exp 4 ~ Exp 7 — Grokking XAI & White-Box 구별자)
+## 5.3 Pillar 2 상세 실험 설계 (Exp 4 ~ Exp 7 — Grokking XAI & 화이트박스 어트리뷰션)
 
 모든 Pillar 2 실험은 `configs/pillar2_grokking_xai.yaml`로 제어합니다.
 
-### Exp 4: 핵심 Grokking 현미경 — 비축소 LWE ($n=64, \log_2 q=20$, `2604.03903` Sec. 4 Table 2 정밀 해부)
-- **목적 (RQ3)**: `2604.03903` Sec. 4가 *"the cleanest possible setting, no side effects due to BKZ"* 로 지정한 정확히 동일한 세팅에서, **반복률 $R$이 Grokking 3단계(원점 평형 → Support 어텐션 응집 → 푸리에 회로 형성)를 어떻게 촉발하는지** 고해상도로 해부합니다.
+### Exp 4: 핵심 Grokking 현미경 — 비축소 합성 LWE ($n=64, \log_2 q=20$, `2604.03903` Sec. 4 Table 2 정밀 해부)
+- **목적 (RQ3)**: `2604.03903` Sec. 4가 *"the cleanest possible setting, no side effects due to BKZ"* 로 지정한 정확히 동일한 세팅에서, **반복률 $R$이 Grokking 3단계(원점 평형 → Support 어텐션/맥스풀링 응집 → 푸리에 회로 형성)를 어떻게 촉발하는지** 고해상도로 해부합니다.
 - **정확한 파라미터 그리드**:
-  - $n = 64$, $\log_2 q = 20$ ($q = 1,048,583$), $c = 64$ (전체 비축소), $\sigma_\epsilon \in \{0.0\text{ (무잡음)}, 3.0\text{ (표준 LWE 잡음)}\}$
-  - 해밍 무게: $h \in \{3, 4, 5\}$ (이진 비밀키; 각 $(h, R)$당 **3개 독립 비밀키 × 2개 초기화 시드 = 6 runs**)
+  - $n = 64$, $\log_2 q = 20$ ($q = 1,048,583$), $c = 64$ (전체 비축소), $\sigma_\epsilon \in \{0.0\text{ (무잡음)}, 3.0\text{ (표준 가우시안 잡음)}\}$
+  - 해밍 무게: $h \in \{3, 4, 5\}$ (이진 희소 벡터; 각 $(h, R)$당 **3개 독립 벡터 × 2개 초기화 시드 = 6 runs**)
   - **총 학습 스텝 예산 고정 비교 (Charton–Kempe / `2604.03903` 핵심 대조!)**:
     - 총 학습 관측 샘플 수 $D_{\text{total}} = 20\text{M}$ 고정 (batch size 1,024 → 총 19,531 스텝, Blackwell 96GB에서 1 run당 **~2–4분**!!):
     - **반복률 스위프**: $R \in \{1\text{ (20M 고유)}, 4\text{ (5M×4)}, 10\text{ (2M×10)}, 20\text{ (1M×20)}, 50\text{ (400K×50)}\}$
@@ -143,15 +143,15 @@ src/
 
 ---
 
-### Exp 6: XAI-to-Attack 피드백 — 화이트박스 어트리뷰션 구별자 vs. 블랙박스 섭동 구별자 (RQ4)
+### Exp 6: XAI 어트리뷰션 충실도 — 화이트박스 어트리뷰션 랭커 vs. 블랙박스 섭동 스코어러 (RQ4)
 - **목적**: `Exp 4`와 `Exp 5B`에서 저장된 **모든 학습 체크포인트(에포크별)** 에 대해:
-  1. `2604.03903` 표준 **블랙박스 섭동 구별자** $g_{\text{BB}}(j) = \mathbb{E}_{a \in D_{\text{val}}'}[\|T(a) - T(a + \frac{q}{2}e_j)\|_2]$ ($N_{\text{probe}} = 1,000$, 총 $1000 \times c$ 순전파).
-  2. **제안 화이트박스 XAI 구별자** 4종 (단 1회 배치 순전파+역전파, $N_{\text{probe}} = 1,000$):
+  1. `2604.03903` 표준 **블랙박스 섭동 스코어러** $g_{\text{BB}}(j) = \mathbb{E}_{a \in D_{\text{val}}'}[\|T(a) - T(a + \frac{q}{2}e_j)\|_2]$ ($N_{\text{probe}} = 1,000$, 총 $1000 \times c$ 순전파).
+  2. **제안 화이트박스 XAI 어트리뷰션 스코어러** 4종 (단 1회 배치 순전파+역전파, $N_{\text{probe}} = 1,000$):
      - `WB-Grad`: 입력 각도 그래디언트 노름 $I_{\text{grad}}(j)$
      - `WB-Attn`: 레이어 평균 키-어텐션 유입량 $\sum_\ell \bar{P}^{(\ell)}_{:, j}$
      - `WB-Pool`: Max-Pooling 선택 빈도 $I_{\text{pool}}(j)$
      - `WB-Combined`: 위 3종의 z-score 합산
-  3. **평가 지표**: (i) Cruel 활성 비트 Top-$k$ Recall & AUC-ROC 곡선(스텝 $t$의 함수), (ii) `2604.03903` Sec. 7과 동일한 **비밀키 복구 시도 횟수 $A$**(랭킹 기반 후보 조합 열거에서 참 $s_{\text{cruel}}$이 등장하는 순위), (iii) **최초 복구 가능 스텝 $t_{\text{recover}}$ ($A \le 15,000$ 최초 달성 시점)**, (iv) **구별자 실행 벽시계 시간(속도 배수)**.
+  3. **평가 지표**: (i) Cruel 활성 좌표 Top-$k$ Recall & AUC-ROC 곡선(스텝 $t$의 함수), (ii) `2604.03903` Sec. 7과 동일한 **조합 열거 순위 $A$**(랭킹 기반 후보 조합 열거에서 참 $S_{\text{cruel}}$이 등장하는 순위), (iii) **최초 식별 스텝 $t_{\text{identify}}$ ($A \le 15,000$ 최초 달성 시점)**, (iv) **스코어링 벽시계 시간(속도 배수)**.
 - **소요 시간**: 체크포인트 사후 평가이므로 **~30분**.
 - **실행 명령어**:
   ```bash
@@ -160,9 +160,9 @@ src/
 
 ---
 
-### Exp 7: 종단간(End-to-End) 통합 파이프라인 데모 (`n=128/256`, Cruel + Cool 완전 비밀키 복구)
-- **목적**: 두 다리(Pillar 1 + Pillar 2)를 하나로 합쳐, **`2604.03903` 기준 파이프라인(BB Distinguisher + Euclidean Dual-SW)** vs. **제안 통합 파이프라인(WB XAI Distinguisher + Torus-Hybrid Cool Recovery)** 의 종단간 전체 비밀키 복구율·필요 에포크·필요 Cool 샘플 수·총 시간을 직접 대조.
-- **설정**: 합성 BKZ 축소 LWE $n=128, \log_2 q = 20$ ($c=24, k=104, h_{\text{cruel}}=4, h_{\text{cool}} \in \{25, 35\}$, 10개 비밀키) + $n=256, \log_2 q = 20$ 대표 케이스 3개 비밀키.
+### Exp 7: 종단간(End-to-End) 통합 벤치마크 비교 (`n=128/256`, 합성 Cruel + Cool 추정 마진 평가)
+- **목적**: 두 축(Pillar 1 + Pillar 2)을 결합해, **`2604.03903` 기준 파이프라인(BB Perturbation Scorer + Euclidean Dual-SW)** vs. **제안 통합 파이프라인(WB XAI Attribution + Torus-Hybrid Estimator)** 의 합성 벤치마크 정확 추정률·필요 에포크·필요 Cool 샘플 수·총 계산 시간을 직접 대조.
+- **설정**: 합성 BKZ 축소 LWE $n=128, \log_2 q = 20$ ($c=24, k=104, h_{\text{cruel}}=4, h_{\text{cool}} \in \{25, 35\}$, 10개 합성 벡터) + $n=256, \log_2 q = 20$ 대표 케이스 3개 합성 벡터.
 - **소요 시간**: ~2–3시간.
 - **실행 명령어**:
   ```bash
@@ -181,7 +181,7 @@ src/
 | **Day 2** | **14–20h** | `transformer_lwe.py` & `grokking_probes.py` 구현 + $h=3$ 무잡음 3분 수렴 단위 테스트 통과 | 각도 임베딩/원점 반경 $r^*=0.549$/푸리에 프로브 버그 0 확인 |
 | | **20–28h** | **Exp 4 (비축소 LWE $n=64, h=3,4,5$, 반복률 $R=1..100$ Grokking 현미경)** 실행 | `results/pillar2/exp4_*.json` 완성 — **Day 2에 Pillar 2 핵심 Grokking 궤적 확보!** |
 | | **28–34h** | **Exp 5A (모델 스케일 정체) + Exp 5B (Cool-bit 간섭 역설)** 실행 | 3대 미스터리 정량 데이터 완성 |
-| **Day 3** | **34–38h** | **Exp 6 (화이트박스 XAI 구별자 vs. 블랙박스 섭동 구별자)** 실행 및 속도·조기탐지 비교 | `results/pillar2/exp6_*.csv` 완성 |
+| **Day 3** | **34–38h** | **Exp 6 (화이트박스 XAI 어트리뷰션 vs. 블랙박스 섭동 스코어러)** 실행 및 속도·조기식별 비교 | `results/pillar2/exp6_*.csv` 완성 |
 | | **38–44h** | **Exp 7 (종단간 통합 파이프라인 데모)** 실행 + 부족한 시드/경계값 보강 실험 | 전체 핵심 표·곡선 데이터 100% 동결 |
 | | **44–54h** | `plot_figures.py`로 **논문급 6대 Figure** 제작 + [docs/06_result_interpretation.md](06_result_interpretation.md) 기준 이상치/반전 교차 검증 | 6대 Figure (`fig1`~`fig6`) + LaTeX 결과표 자동 생성 |
 | **Day 4** | **54–84h** | 최종 보고서/논문 초고 작성(Abstract, Intro, Theory, Method, Experiments, Discussion) + 코드·시드 재현성 점검 | 완성 원고 + 재현 가능 Git 태그(`v1.0-submission`) |

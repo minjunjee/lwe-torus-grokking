@@ -53,7 +53,7 @@ return g
 ### 구현 세부 유의사항 (필수 확인)
 - **Dual 벡터의 합 범위**: `a_cool[:, active].sum(axis=1) - b_primal`은 반드시 **현재 `active` 열들의 합**으로 계산합니다 (이미 확정된 0열은 기여가 없고, 이미 확정된 1열은 `b_primal`에서 이미 차감되었으므로, 남은 `active` 열에 대해 $b_{\text{primal}} \equiv \sum_{j \in \text{active}} a_j s_j + \epsilon \implies \sum_{j \in \text{active}} a_j - b_{\text{primal}} \equiv \sum_{j \in \text{active}} a_j (1 - s_j) - \epsilon \pmod q$가 정확히 성립합니다!).
 - **OLS 가속 (Cholesky / Normal Equations in `float64`)**: $m \le 10\text{M}$, $k \le 222$이므로 매 스텝 `XtX = X.T @ X` (크기 $k \times k$, GPU에서 < 5ms)와 `Xty = X.T @ y`를 계산한 뒤 `float64`에서 `torch.linalg.solve(XtX + 1e-8*I, Xty)`로 풀면 `lstsq` 대비 20배 이상 빠르고 수치적으로 동일합니다. (심지어 `XtX`는 전체 행렬의 부분행렬이므로 **최초 1회만 $A^\top A \in \mathbb{R}^{k \times k}$를 계산해 두고 슬라이싱 `XtX_full[active][:, active]`** 하면 222단계 전체가 수 초 만에 끝납니다!!)
-- **삼진 비밀키($s \in \{-1, 0, +1\}^k$)에서의 기준선 `B2/B3` 확장**:
+- **삼진 희소 벡터($s \in \{-1, 0, +1\}^k$)에서의 기준선 `B2/B3` 확장**:
   - 삼진에서는 $1 - s_j$ 플립이 성립하지 않으므로, 삼진 `B2 (euclidean_stepwise)`는 `use_dual_algo = False`로 $k - h_{\text{cool}}$개 최약 `|coef_j|` 열을 제거한 뒤 남은 $h_{\text{cool}}$개 열에 `sgn(coef_j)`를 부여합니다.
   - 삼진 `B3 (euclidean_forward_dual)` 공정 비교군으로는 `|coef_j|`가 가장 **큰** 열의 부호 $\hat{s}_{j^*} = \mathrm{sgn}(\text{coef}_{j^*})$를 제거·차감하는 유클리드 전진 변형도 함께 기록할 수 있습니다.
 - **P1 (`torus_score_dual_sw`) 정확 대응**: Algorithm 1의 `coef <- argmin_c ||y - X c||_2^2` 한 줄만 아래로 정확히 치환합니다:
@@ -97,7 +97,7 @@ def wrap_q(x: torch.Tensor, q: int) -> torch.Tensor:
 - `integer_pairs_w2_4x`: 원본 $m_0$행 유지 + $3 m_0$개 무작위 쌍 $(i_1, i_2)$ ($i_1 \ne i_2$)과 부호 $u \in \{-1, +1\}$에 대해 $a_{\text{new}} = \mathrm{wrap}_q(A_0[i_1] + u A_0[i_2], q)$, $b_{\text{new}} = \mathrm{wrap}_q(b_0[i_1] + u b_0[i_2], q)$ 생성.
 - `hadamard_block_w4_4x`: $4 \times 4$ Walsh–Hadamard 행렬
   $$H_4 = \begin{bmatrix} 1 & 1 & 1 & 1 \\ 1 & -1 & 1 & -1 \\ 1 & 1 & -1 & -1 \\ 1 & -1 & -1 & 1 \end{bmatrix}$$
-  을 사용해, 원본에서 무작위 4-튜플 블록 $m_0$개(각 블록이 4행 출력 → 총 $4 m_0$행)를 뽑아 $(H_4 A_{\text{blk}}, H_4 b_{\text{blk}}) \bmod q$ 생성. (모든 행이 비밀키 $s$를 정확히 보존!)
+  을 사용해, 원본에서 무작위 4-튜플 블록 $m_0$개(각 블록이 4행 출력 → 총 $4 m_0$행)를 뽑아 $(H_4 A_{\text{blk}}, H_4 b_{\text{blk}}) \bmod q$ 생성. (모든 행이 희소 벡터 $s$를 정확히 보존)
 
 ---
 
@@ -208,7 +208,7 @@ def compute_angular_loss(xy: Tensor, b_int: Tensor, q: int, alpha: float = 0.1, 
   - `Restricted`: `mask_positions = (~is_in_S)`로 비지지 좌표를 0으로 마스킹해 `val_coherence` & `loss` 측정.
   - `Excluded-Pos`: 각 $j \in S$ 하나씩 마스킹했을 때의 `val_coherence` 하락폭 평균.
   - `Excluded-Head`: 레이어별·헤드별 1개 헤드씩 0으로 절제(`ablate_heads={l: [h]}`)했을 때의 `val_coherence` 하락폭 행렬 `(L, H)` 기록.
-- **M6 (`BB` vs `WB` 구별자)**:
+- **M6 (`BB` vs `WB` 좌표 스코어러)**:
   - `bb_perturb`: $N_{\text{probe}} = 1,000$ 샘플에서 각 좌표 $j \in \{0, \dots, c-1\}$에 대해 `a_pert[:, j] = wrap_q(a[:, j] + q // 2, q)`를 순전파해 `g_BB[j] = (T(a) - T(a_pert)).norm(dim=-1).mean()`.
   - `wb_grad`, `wb_attn` ($\sum_{\ell, h} \text{in\_mass}_{\ell, h}[j]$), `wb_pool` (`maxpool_freq[j]`), `wb_combined = z(wb_grad) + z(wb_attn) + z(wb_pool)` (오직 `0..c-1` cruel 좌표 위에서 z-score 정규화).
 
@@ -220,7 +220,7 @@ def compute_angular_loss(xy: Tensor, b_int: Tensor, q: int, alpha: float = 0.1, 
 
 | 테스트 함수명 | 검증 내용 | 정확한 PASS 기준 |
 | :--- | :--- | :--- |
-| `test_1_data_invariants` | `wrap_q` 범위, Ring-LWE 반순환 행렬 곱 vs 다항식 곱셈 일치, `ORA` ($w=2, w=4$) 비밀키 보존성 | 모든 오차 `== 0` (정확한 정수 항등식) |
+| `test_1_data_invariants` | `wrap_q` 범위, Ring-LWE 반순환 행렬 곱 vs 다항식 곱셈 일치, `ORA` ($w=2, w=4$) 선형관계 보존성 | 모든 오차 `== 0` (정확한 정수 항등식) |
 | `test_2_theorem_3_1_and_3_2` | $k=50, h=15, q=2^{20}, \sigma_{\text{cool}}=0.23q/\sqrt{12}, \sigma_\epsilon=0.90q/\sqrt{12}, m=200\text{K}$에서 이론 정리 검증 | (i) 실측 $\hat{c}^{\text{OLS}}$ 평균이 이론치 $\kappa_{\text{OLS}}(\gamma)$의 `±8%` 이내<br>(ii) 실측 $\mathrm{SNR}_{\text{VM}} / \mathrm{SNR}_{\text{Euc}} \in [1.50, 1.80]$ (이론치 `1.6449`) |
 | `test_3_noiseless_all_solvers` | $k=40, h=6, q=2^{16}, \sigma_\epsilon=0, m=5,000$ 이진 & 삼진에서 B1–B3, P1–P4 전원 검증 | **모든 7개 솔버 `exact_recovery == 1` (이진) 및 삼진 지원 솔버 `exact_recovery == 1`** |
 | `test_4_transformer_hooks` | `LWETransformerEncoder` 출력/내부 텐서 shape, 어텐션 행합=1, `ablate_heads` 효과, 무작위 초기화 + 100스텝 원점 반경 | `abs(attn.sum(-1) - 1.0).max() < 1e-5`, `0.45 <= mean_r <= 0.65` (이론치 `0.549`) |
@@ -253,7 +253,7 @@ def compute_angular_loss(xy: Tensor, b_int: Tensor, q: int, alpha: float = 0.1, 
 ### 자동 생성할 6대 핵심 Figure (`results/figures/*.png` + `.pdf`)
 1. `fig1_snr_and_recovery_curves`: (a) 정리 3.2 이론치 vs. 실측 $\mathrm{SNR}_{\text{VM}}/\mathrm{SNR}_{\text{Euc}} \to \pi^2/6$, (b) Setting A (`n=256, log2 q=20`) $h_{\text{cool}}$별 복구율(20 secrets) 대조 (`B1`–`B3` vs `P1`–`P4`).
 2. `fig2_phase_diagram_and_ora`: (a) Setting C 랩어라운드 상전이 히트맵($\Sigma_{\text{tot}}/q$ 축 위 `P4 - B3` 성공률 격차), (b) Exp 2 `ORA` 증강 상전이 곡선($\sigma_\epsilon$별 $w=2, 4$ 이득/손실).
-3. `fig3_ring_lwe_and_ternary`: (a) 삼진 비밀키 복구 비교, (b) Ring-LWE (`n=128, 256`) & 실전 `fpylll` BKZ 교차검증 막대그래프.
+3. `fig3_ring_lwe_and_ternary`: (a) 삼진 희소 벡터 추정 비교, (b) Ring-LWE (`n=128, 256`) & 실전 `fpylll` BKZ 교차검증 막대그래프.
 4. `fig4_grokking_3phase_microscope`: Exp 4 대표 run($h=4, R=20$ vs $R=1, 100$)의 학습 스텝 $t$별 **3단 스택 그래프** — 상: `train/val_coherence` & `mean_r`, 중: `Support Enrichment Ratio` (M2) & `grad_attr`/`maxpool_freq` (M3), 하: 부분합 크기별 레이어 1–4 DFT 고조파 에너지 $E_{\text{DFT}}$ 히트맵 (M4).
 5. `fig5_mysteries_and_ablation`: (a) Exp 5A 모델 스케일별 초기 그래디언트 SNR($R=1$ vs $R=20$), (b) Exp 5B $h_{\text{cool}}$ 증가에 따른 Grokking 지연 & `Emb3` 효과, (c) M5 Restricted/Excluded 인과 절제 막대그래프.
-6. `fig6_wb_vs_bb_and_e2e`: (a) Exp 6 학습 스텝별 `A_enum` 및 AUC 곡선(`BB` vs `WB-Grad/Attn/Pool/Combined`) + 속도 배수 주석, (b) Exp 7 종단간 전체 비밀키 복구율 & 총 비용 대조.
+6. `fig6_wb_vs_bb_and_e2e`: (a) Exp 6 학습 스텝별 `A_enum` 및 AUC 곡선(`BB` vs `WB-Grad/Attn/Pool/Combined`) + 속도 배수 주석, (b) Exp 7 종단간 합성 벤치마크 추정률 & 총 비용 대조.

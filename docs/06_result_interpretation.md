@@ -8,7 +8,7 @@
 
 ### Exp 1: Euclidean (`2604.03903`) vs. Torus Cool-Bit Solvers
 
-| 관찰된 결과 패턴 | 수학적·암호해독적 해석 | 버그 vs. 진짜 현상 진단 체크 | 논문/보고서 핵심 주장 프레이밍 |
+| 관찰된 결과 패턴 | 수학적·통계적 해석 | 버그 vs. 진짜 현상 진단 체크 | 논문/보고서 핵심 주장 프레이밍 |
 | :--- | :--- | :--- | :--- |
 | **Case 1A (이상적 완전 승리)**<br>`P1 (Torus-Score)` > `B3 (Euc-Dual)`이고, **`P2 (Forward-Peeling)` / `P4 (Hybrid)`가 `B3` 대비 2–5× 적은 샘플로 동일 성공률 달성**, $h_{\text{cool}} = 52 \to 60+$ 돌파 | 정리 3.2의 **$\pi^2/6 \approx 1.645\times$ SNR 우위**와 정리 3.3의 **Forward-Peeling 지수적 분산 붕괴($e^{+2\delta}$)** 가 결합되어 랩어라운드 벽을 돌파했음을 완전 실증 | `P2`의 $\bar{R}_{\text{final}}$이 이론치 $e^{-\gamma_\epsilon}$과 일치하는지 확인; 20개 시드 전부 독립 검증 | **"원환면 기하 회귀와 활성 비트 선제거가 Cool-bit 샘플 복잡도를 수 배 감축하고 최대 복구 해밍 무게를 확장함"** (최상위 결과) |
 | **Case 1B (영역별 분화 — 현실적으로 매우 유력!)**<br>저밀도($\Sigma_{\text{tot}} < 0.35q$)에서는 `B3 ≈ P2 ≈ P3`로 동등, **고밀도 랩어라운드 영역($h_{\text{cool}} \ge 32\text{–}38, \Sigma_{\text{tot}} \ge 0.40q$)에서만 `P1/P2/P4`가 압도** | 명제 3.4의 완벽한 실증! 랩어라운드가 거의 없을 때는 $1-\cos(2\pi r/q) \approx \frac{2\pi^2}{q^2}r^2$이므로 유클리드와 동일하고, 랩어라운드가 시작되는 상전이 경계($\gamma \gtrsim 2$) 이후부터 유클리드 고차 톱니바퀴 잡음($\frac{\pi^2}{6}-1 = 64.5\%$)이 치명적으로 작용함을 입증 | Setting C 상전이 히트맵에서 정확히 $\Sigma_{\text{tot}}/q \approx 0.35\text{–}0.40$ 부근에서 `P2 - B3` 격차가 벌어지기 시작하는지 확인 | **"Cool-bit 복구의 랩어라운드 상전이 경계 규명: 고밀도 영역에서 원환면 기하학이 필수적임을 이론·실험으로 증명"** |
@@ -38,13 +38,13 @@
 
 ---
 
-## 6.2 Pillar 2 결과별 해석 매트릭스 (Exp 4 ~ Exp 7 — Grokking XAI & White-Box 구별자)
+## 6.2 Pillar 2 결과별 해석 매트릭스 (Exp 4 ~ Exp 7 — Grokking XAI & 화이트박스 어트리뷰션)
 
 ### Exp 4: 데이터 반복($R$) Grokking 3단계 & 내부 회로 해부
 
 | 관찰된 결과 패턴 | 기계적 해석 (XAI 인사이트) | 진단 체크 | 논문/보고서 프레이밍 |
 | :--- | :--- | :--- | :--- |
-| **Case 4A (이상적 3단계 Grokking + 선행 어텐션 응집)**<br>① $R=1$은 $\bar{r} \approx 0.549$ 정체; $R \in \{10, 20, 50\}$에서 `val_coherence`가 급상승(Grokking).<br>② **Support 어텐션 집중도 $\mathcal{M}_{\text{attn}}(S)$와 $I_{\text{grad}}(S)$가 `val_coherence` 급등보다 수천 스텝 *먼저* 상승**.<br>③ 레이어 1→4로 갈수록 부분합($|S'|=2 \to 4$) DFT 고조파 에너지가 순차 등장(계층적 Clock 회로) | **핵심 과학적 발견!** LWE 트랜스포머의 반복 학습은 (1) 원점 회피 평형 → (2) **Support Localization (활성 좌표 색출)** → (3) **계층적 삼각 각도 합산 회로 형성**의 3단계 상전이를 따르며, 일반화 이전에 이미 비밀키 지지집합(support)이 내부 표현에 각인됨을 증명! | M5 **Restricted Loss**(비지지 좌표 제거 시 성능 유지)와 **Excluded Loss**(지지 헤드 절제 시 붕괴)로 인과성 100% 확정 | **"데이터 반복이 촉발하는 LWE 트랜스포머의 3단계 Grokking 회로 역설계: Support 응집이 일반화에 선행함"** |
+| **Case 4A (이상적 3단계 Grokking + 선행 어텐션 응집)**<br>① $R=1$은 $\bar{r} \approx 0.549$ 정체; $R \in \{10, 20, 50\}$에서 `val_coherence`가 급상승(Grokking).<br>② **Support 어텐션 집중도 $\mathcal{M}_{\text{attn}}(S)$와 $I_{\text{grad}}(S)$가 `val_coherence` 급등보다 수천 스텝 *먼저* 상승**.<br>③ 레이어 1→4로 갈수록 부분합($|S'|=2 \to 4$) DFT 고조파 에너지가 순차 등장(계층적 Clock 회로) | **핵심 과학적 발견**: 모듈러 회귀 트랜스포머의 반복 학습은 (1) 원점 회피 평형 → (2) **Support Localization (활성 좌표 식별)** → (3) **계층적 삼각 각도 합산 회로 형성**의 3단계 상전이를 따르며, 일반화 이전에 이미 참 지지집합(support)이 내부 표현에 각인됨을 증명 | M5 **Restricted Loss**(비지지 좌표 제거 시 성능 유지)와 **Excluded Loss**(지지 헤드 절제 시 하락)로 인과성 100% 확정 | **"데이터 반복이 촉발하는 모듈러 회귀 트랜스포머의 3단계 Grokking 회로 역설계: Support 응집이 일반화에 선행함"** |
 | **Case 4B (Pizza형 회로 발견 — 어텐션은 균일, MaxPool + MLP가 주도!)**<br>Grokking은 확실히 일어나는데, 어텐션 질량 $\mathcal{M}_{\text{attn}}(S)$은 예상보다 완만하고 대신 **Max-Pooling 선택 빈도 $I_{\text{pool}}(S)$와 입력 그래디언트 $I_{\text{grad}}(S)$가 압도적으로 $S$에 집중**됨 | Zhong et al. (NeurIPS 2023 *The Clock and the Pizza*)의 **LWE 버전 발견!!** 인코더+MaxPool 구조에서는 어텐션이 각 좌표를 직접 모으는 대신, 각 토큰의 위치 임베딩+MLP가 비지지 좌표를 음수(억제)로 눌러 **Max-Pooling 게이팅으로 $S$만 통과시키는 'MaxPool-Gated Pizza 회로'** 를 학습할 수 있음! | 어텐션 헤드 절제 vs. MaxPool 비지지 좌표 마스킹의 손실 변화량 비교; 레이어별 `H_l`의 활성 좌표 노름 분포 확인 | **"Clock이 아닌 MaxPool-Gated Circuit: 각도 임베딩 LWE 트랜스포머의 고유한 지지집합 필터링 메커니즘 규명"** *(절대 실패가 아니라, NeurIPS Oral급 독창적 XAI 발견!)* |
 | **Case 4C (역-U자 반복 상전이 — $R=100$에서 암기 과적합 붕괴)**<br>$R=1$: 실패(평탄), $R=10, 20$: Grokking 성공, $R=100$: `train_coherence → 0.99`인데 `val_coherence ≈ 0` (순수 암기 고착) | **최적 반복 창(Optimal Repetition Window $R^*$)** 의 존재 실증! 고유 샘플 수 $D_0 = D_{\text{total}}/R$가 정보이론적 일반화 임계치 아래로 내려가면 회로 형성(Phase 2→3)으로 넘어가지 못하고 순수 암기에 영구 고착됨. | `weight_decay = 1e-2` vs `0.0` 대조: weight decay가 암기 해를 억제해 $R=50, 100$에서 Grokking을 유도하는지 확인! | **"LWE 반복 학습의 역-U자 상전이: 과소반복(대칭 미파괴)과 과다반복(암기 고착) 사이의 최적 Grokking 창 규명"** |
 | **Case 4D ($h=5$가 20M 스텝 안에 Grokking 안 됨)**<br>$h=3, 4$는 완벽히 Grokking되는데 $h=5$만 20M에서 정체 | `2604.03903` Table 2에서도 $h=5$는 4M–20M 경계에서 겨우 풀리고 잡음 시 50M 필요! $n=64$에서 $h=5$의 스텝 수가 약간 부족한 것. | $h=3, 4$로 메인 분석을 탄탄히 고정하고, $h=5$는 Blackwell 96GB 여유 시간(Day 2 밤)에 $D_{\text{total}} = 50\text{M}$ 단일 심화 run 2개만 추가! | $h=3 \to 4$ (및 $5$)에 따른 **Phase 2 지연 시간의 지수적 스케일링 법칙**으로 자연스럽게 통합 |
@@ -61,22 +61,22 @@
 
 ---
 
-### Exp 6: 화이트박스 XAI 구별자(`WB`) vs. 블랙박스 섭동 구별자(`BB`)
+### Exp 6: 화이트박스 XAI 어트리뷰션(`WB`) vs. 블랙박스 섭동 스코어러(`BB`)
 
 | 관찰된 결과 패턴 | 해석 및 논문 기여 프레이밍 |
 | :--- | :--- |
-| **Case 6A (완전 승리: 조기 탐지 + 적은 시도 $A$ + 수십 배 고속)**<br>`WB-Grad` 또는 `WB-Combined`가 `BB`보다 **(i) 더 이른 스텝에 $A \le 15,000$ 도달, (ii) 동일 스텝에서 더 높은 AUC / 더 낮은 시도 횟수 $A$, (iii) $c\times$ 빠른 실행 속도** | **최강 결말!** *"XAI(기계적 어트리뷰션)가 단순 사후 설명 도구가 아니라, LWE 신경망 암호해독의 Cruel-bit 복구 속도·샘플 효율을 직접 끌어올리는 차세대 화이트박스 구별자임을 입증"* |
-| **Case 6B (동등 정확도 + $c\times$ 초고속 — 매우 현실적인 안전 결과!)**<br>`WB-Grad`와 `BB`의 시도 횟수 $A$와 복구 스텝은 거의 비슷하지만, `BB`는 좌표당 1,000회 순전파($c \times 1,000$회)가 필요한 반면 `WB-Grad`는 **단 1회 배치 순전파+역전파로 $34\times\text{–}228\times$ 빠름** | **확실한 실용적 기여!** 에포크마다 수만 번의 순전파를 돌리는 기존 SALSA/FRESCA/`2604.03903` 구별자 병목을 **성능 손실 0%로 수십~수백 배 가속**하는 1차 테일러 근사 해석으로 깔끔히 정리! |
-| **Case 6C (`BB`가 소폭 우세, `WB`가 특정 시점에서만 선행)**<br>비선형 이산 점프($+q/2$, 즉 $\pi$ 회전)를 재는 `BB`가 국소 미분(`WB-Grad`)보다 노이즈에 약간 강건한 구간 존재 | **정직하고 깊이 있는 비교 분석!** `WB-Grad`는 1차 국소 미분이고 `BB`는 유한 차분($\Delta\theta = \pi$)이므로, **초반 빠른 스크리닝은 `WB`로 하고 상위 후보만 `BB`로 정밀 검증하는 2단계 하이브리드 구별자**를 제안해 양쪽 장점 결합! |
+| **Case 6A (완전 우위: 조기 식별 + 낮은 순위 $A$ + 수십 배 고속)**<br>`WB-Grad` 또는 `WB-Combined`가 `BB`보다 **(i) 더 이른 스텝에 $A \le 15,000$ 도달, (ii) 동일 스텝에서 더 높은 AUC / 더 낮은 순위 $A$, (iii) $c\times$ 빠른 실행 속도** | **최강 학술 결말**: *"기계적 어트리뷰션(XAI)이 단순 사후 설명 도구가 아니라, LWE 안전성 벤치마킹의 지지집합 식별 정확도와 계산 효율을 동시에 높이는 충실한 화이트박스 진단 지표임을 입증"* |
+| **Case 6B (동등 정확도 + $c\times$ 초고속 — 매우 현실적인 안전 결과)**<br>`WB-Grad`와 `BB`의 순위 $A$와 식별 스텝은 거의 비슷하지만, `BB`는 좌표당 1,000회 순전파($c \times 1,000$회)가 필요한 반면 `WB-Grad`는 **단 1회 배치 순전파+역전파로 $34\times\text{–}228\times$ 빠름** | **확실한 실용적 기여**: 에포크마다 수만 번의 순전파를 돌리는 기존 SALSA/FRESCA/`2604.03903` 평가 스코어러 병목을 **정확도 손실 없이 수십~수백 배 가속**하는 1차 테일러 근사 해석으로 정리 |
+| **Case 6C (`BB`가 소폭 우세, `WB`가 특정 시점에서만 선행)**<br>비선형 이산 점프($+q/2$, 즉 $\pi$ 회전)를 재는 `BB`가 국소 미분(`WB-Grad`)보다 노이즈에 약간 강건한 구간 존재 | **정직하고 깊이 있는 비교 분석**: `WB-Grad`는 1차 국소 미분이고 `BB`는 유한 차분($\Delta\theta = \pi$)이므로, **초반 빠른 스크리닝은 `WB`로 하고 상위 후보만 `BB`로 정밀 검증하는 2단계 하이브리드 평가 절차** 제안 |
 
 ---
 
 ## 6.3 최종 투-필러 통합 논문 스토리라인 결정표
 
-| Pillar 1 (Torus 회귀 & `ORA`/Ring-LWE) | Pillar 2 (Repetition Grokking XAI & WB 구별자) | 최적 논문/보고서 제목 & 핵심 포지셔닝 |
+| Pillar 1 (Torus 회귀 & `ORA`/Ring-LWE) | Pillar 2 (Repetition Grokking XAI & WB 어트리뷰션) | 최적 논문/보고서 제목 & 핵심 포지셔닝 |
 | :---: | :---: | :--- |
-| **대승 (Case 1A/1B)** | **대승 (Case 4A/4B + 6A/6B)** | **「Geometry and Circuits in ML Attacks on LWE: Torus Cool-Bit Recovery and Mechanistic Grokking Analysis of Data Repetition」** *(이론+알고리즘+XAI+종단간 통합 완전체)* |
-| **대승 (Case 1A/1B)** | **중간 (Case 4B/4C + 6B/6C)** | Pillar 1의 **$\pi^2/6$ 정리 + Torus Forward-Peeling/Hybrid + `ORA` 감사 + Ring-LWE**를 1번 주력 기여로 전면에 세우고, Pillar 2의 **Grokking 상전이 & 고속 WB 스크리닝**을 2번 심화 분석 기여로 배치 |
-| **부분승 (Case 1B/1D)** | **대승 (Case 4A/4B + 6A)** | Pillar 2의 **LWE 트랜스포머 Grokking 회로 역설계(3대 미스터리 해명 + WB XAI 구별자)** 를 1번 주력 기여로 세우고, Pillar 1의 **랩어라운드 영역 Torus 회귀 이론·상전이**를 2번 보완 기여로 배치 |
+| **대승 (Case 1A/1B)** | **대승 (Case 4A/4B + 6A/6B)** | **「Geometry and Circuits in Sparse-Secret LWE Benchmarks: Torus Regression and Mechanistic Grokking Analysis of Data Repetition」** *(이론+방향통계+XAI+방어적 마진 평가 완전체)* |
+| **대승 (Case 1A/1B)** | **중간 (Case 4B/4C + 6B/6C)** | Pillar 1의 **$\pi^2/6$ 정리 + Torus Forward-Peeling/Hybrid + `ORA` 감사 + Ring-LWE 마진**을 1번 주력 기여로 세우고, Pillar 2의 **Grokking 상전이 & 고속 WB 스크리닝**을 2번 심화 분석 기여로 배치 |
+| **부분승 (Case 1B/1D)** | **대승 (Case 4A/4B + 6A)** | Pillar 2의 **모듈러 회귀 트랜스포머 Grokking 회로 역설계(3대 미스터리 해명 + WB 어트리뷰션)** 를 1번 주력 기여로 세우고, Pillar 1의 **랩어라운드 영역 Torus 회귀 이론·상전이**를 2번 보완 기여로 배치 |
 
 > **핵심 보장**: 위 표에서 보듯, 사전 단위 테스트로 단순 구현 버그만 차단하면 **어떤 조합의 실험 결과가 나오더라도 100% 정직하고, 수학적으로 엄밀하며, 독립적으로 설득력 있는 연구 논문/보고서**로 완성됩니다.

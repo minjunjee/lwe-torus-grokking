@@ -1,7 +1,7 @@
 [project]
 name = "lwe-torus-grokking"
 version = "0.1.0"
-description = "Torus-Geometry Cool-Bit Recovery and Mechanistic Grokking Analysis of Data Repetition in ML Attacks on LWE"
+description = "Torus-Geometry Sparse Linear Estimation and Mechanistic Grokking Analysis of Data Repetition in Synthetic LWE Benchmarks"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,8 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 lattice = [
-    # Optional for real small-n BKZ cross-validation (Exp 1.4 / Exp 3.2)
-    # Install via conda-forge or system build if needed: fpylll
+    # Optional for synthetic small-n BKZ cross-validation (Exp 3B)
     "fpylll>=0.6.1",
 ]
 dev = [

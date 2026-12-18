@@ -1,4 +1,4 @@
-# Pillar 2: Repetition Grokking Mechanistic Interpretability & White-Box XAI Distinguisher
+# Pillar 2: Repetition Grokking Mechanistic Interpretability & White-Box Feature Attribution
 # Faithful to arXiv:2604.03903 Sec. 3 & Appendix D architecture/loss, with M1-M6 XAI probes.
 
 global:
@@ -90,7 +90,7 @@ exp6_wb_vs_bb:                  # Evaluates saved checkpoints from Exp 4 & Exp 5
     - wb_pool                   # Max-pooling argmax selection frequency
     - wb_combined               # z-score sum of wb_grad + wb_attn + wb_pool
 
-exp7_end_to_end:                # Full integrated Cruel + Cool secret recovery comparison
+exp7_end_to_end:                # Full integrated Cruel + Cool synthetic benchmark comparison
   cases:
     - name: synthetic_n128
       n: 128

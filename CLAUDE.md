@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Read and follow **`AGENTS.md`** in the repository root as the authoritative contract for this project.
+Read and follow **`AGENTS.md`** in the repository root as the authoritative contract for this **pure academic & defensive PQC hardness-evaluation and ML interpretability project** (synthetic toy benchmarks only, $n \le 256$).
 
 Quick critical reminders before writing any code:
 1. Read `docs/07_implementation_spec.md` before creating `src/` files.
