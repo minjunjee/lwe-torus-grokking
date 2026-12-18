@@ -190,11 +190,12 @@ def plot_fig2() -> None:
 def plot_fig3() -> None:
     p1 = Path("results/summaries/exp1_main.csv")
     p3 = Path("results/summaries/exp3_ring_lwe.csv")
-    if not p1.exists() and not p3.exists():
+    p3b = Path("results/summaries/exp3_real_bkz.csv")
+    if not p1.exists() and not p3.exists() and not p3b.exists():
         print("[Plot] Skipping fig3")
         return
 
-    fig, axes = plt.subplots(1, 2, figsize=(13.2, 4.6))
+    fig, axes = plt.subplots(1, 3, figsize=(16.2, 4.6))
 
     # (a) Ternary Sparse Secrets (Setting A, m=2M)
     ax = axes[0]
@@ -211,7 +212,7 @@ def plot_fig3() -> None:
         ax.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax.set_ylim(-4, 106)
         ax.set_title("(a) Ternary Sparse Vector Estimation")
-        ax.legend(loc="lower left", frameon=True, fontsize=8.0)
+        ax.legend(loc="lower left", frameon=True, fontsize=7.6)
 
     # (b) Ring-LWE Negacyclic Structure (Exp 3A, n=256, Full-Cool c_cruel=0, m=2M)
     ax2 = axes[1]
@@ -233,7 +234,27 @@ def plot_fig3() -> None:
         ax2.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax2.set_ylim(0, 108)
         ax2.set_title(r"(b) Ring-LWE $R_q = \mathbb{Z}_q[X]/(X^{256}+1)$ ($m=2\mathrm{M}$)")
-        ax2.legend(loc="lower left", frameon=True, fontsize=8.0)
+        ax2.legend(loc="lower left", frameon=True, fontsize=7.6)
+
+    # (c) Real fpylll BKZ-20 Lattice-Reduction Cross-Validation (Exp 3B, n=96, q=65521, m=100.8K)
+    ax3 = axes[2]
+    if p3b.exists():
+        df3b = pd.read_csv(p3b)
+        sub3b = df3b[df3b["label"] == "bkz20_n96_q16"]
+        if sub3b.empty:
+            sub3b = df3b
+        for mname in ["euclidean_linear", "euclidean_dual_stepwise", "torus_score_dual_sw", "torus_forward_peeling", "joint_torus_opt", "torus_hybrid"]:
+            ms = sub3b[sub3b["method"] == mname]
+            if ms.empty:
+                continue
+            lbl, col, ls, mk = METHOD_STYLE[mname]
+            g = ms.groupby("h_cool")["exact_recovery"].mean().reset_index()
+            ax3.plot(g["h_cool"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.0, ms=5.5)
+        ax3.set_xlabel(r"Cool Weight $h_{\mathrm{cool}}$ (Real BKZ-20, $n=96, k=84, m=100\mathrm{K}$)")
+        ax3.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
+        ax3.set_ylim(-4, 106)
+        ax3.set_title("(c) Real fpylll BKZ-20 Cross-Validation")
+        ax3.legend(loc="lower left", frameon=True, fontsize=7.6)
 
     fig.tight_layout()
     _save(fig, "fig3_ring_lwe_and_ternary")
