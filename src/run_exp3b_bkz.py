@@ -20,7 +20,8 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import torch
-from fpylll import BKZ, LLL, IntegerMatrix
+from fpylll import BKZ, GSO, LLL, IntegerMatrix
+from fpylll.algorithms.bkz2 import BKZReduction
 
 from src.cool_solvers import (
     _chunked_xtx_f64,
@@ -51,8 +52,9 @@ def _reduce_one_bkz_block(args: Tuple[int, int, int, int, int, int]) -> Tuple[np
             B[n + i, j] = int(A_sub[i, j])
         B[n + i, n + i] = omega
 
-    LLL.reduction(B)
-    BKZ.reduction(B, BKZ.Param(block_size=block_size, max_loops=2))
+    M_gso = GSO.Mat(B, float_type="ld", flags=GSO.ROW_EXPO)
+    LLL.Reduction(M_gso)()
+    BKZReduction(M_gso)(BKZ.Param(block_size=block_size, max_loops=2))
 
     M = np.array([[B[i, j] for j in range(dim)] for i in range(dim)], dtype=np.int64)
     a_red = ((M[:, :n] + half) % q) - half
@@ -114,7 +116,7 @@ def main() -> None:
             "sigma_init": 15.0,
             "block_size": 20,
             "n_blocks": 1250,  # 100,000 real BKZ-20 reduced samples!
-            "h_cool_list": [10, 14, 18, 22, 26],
+            "h_cool_list": [10, 14, 18, 22, 26, 30, 34],
         },
         {
             "label": "bkz20_n96_q16",
@@ -125,7 +127,7 @@ def main() -> None:
             "sigma_init": 30.0,
             "block_size": 20,
             "n_blocks": 1050,  # 100,800 real BKZ-20 reduced samples!
-            "h_cool_list": [10, 14, 18, 22, 26],
+            "h_cool_list": [12, 16, 20, 24, 28, 32],
         },
     ]
 
