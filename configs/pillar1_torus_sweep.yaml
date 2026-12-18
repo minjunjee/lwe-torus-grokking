@@ -1,0 +1,104 @@
+# Pillar 1: Torus-Geometry Cool-Bit Recovery, ORA Augmentation, & Ring-LWE Config
+# Matches arXiv:2604.03903 Table 5, Table 14, Table 17, Table 18 baselines.
+
+global:
+  seed_base: 42
+  num_secrets: 20               # Exact match to 2604.03903 Table 5 (20 secrets/cell)
+  dtype_angle_calc: float64     # Guardrail #1: compute 2*pi*b/q in float64 first!
+  dtype_compute: float32        # Fast GPU execution on RTX PRO 6000 Blackwell (125 TFLOPS FP32)
+  output_dir: results/pillar1
+
+solvers:
+  baselines:
+    - euclidean_linear          # B1
+    - euclidean_stepwise        # B2 (2604.03903 Alg. 1, use_dual=False)
+    - euclidean_dual_stepwise   # B3 (2604.03903 Alg. 1, use_dual=True — SOTA baseline)
+  proposed:
+    - torus_score_dual_sw       # P1 (Drop-in Von Mises score replacement, inversion-free)
+    - torus_forward_peeling     # P2 (Active peeling + exact Delta R_bar oracle + 1-swap polish)
+    - joint_torus_opt           # P3 (Continuous Adam/L-BFGS on T = R/qZ with binary annealing)
+    - torus_hybrid              # P4 (P3 continuous init -> P2 discrete peeling & 1-swap polish)
+  hyperparams:
+    peeling_K_cand: 16
+    peeling_max_polish: 5
+    joint_lr: 0.05
+    joint_steps: 120
+    joint_batch_size: 131072    # Fits easily on Blackwell 96GB; full-batch if m <= 2M
+    joint_l1_lambda: 0.001
+    joint_bin_lambda_max: 0.05  # Annealed linearly over final 40 steps
+    joint_harmonics: [1]        # Ablation: [1, 2] for 2-harmonic wrapped Gaussian
+
+exp1_main:
+  setting_A_256_20:             # Exact match to 2604.03903 Table 5 & Table 18
+    n: 256
+    log2_q: 20
+    q: 1048576                  # Even 2^20 (also verify prime 1048583 in sanity check)
+    c_cruel: 34                 # k_cool = 222
+    sigma_cool_ratio: 0.23      # sigma_cool = ratio * q / sqrt(12)
+    sigma_e_ratio: 0.90         # sigma_e    = ratio * q / sqrt(12)
+    binary_h_cool: [20, 26, 32, 38, 45, 52, 60, 68]
+    ternary_h_cool: [20, 30, 40, 48, 56]
+    sample_budgets_m: [250000, 500000, 1000000, 2000000, 4000000, 10000000]
+
+  setting_B_256_12:             # Exact match to 2604.03903 Table 17
+    n: 256
+    log2_q: 12
+    q: 4093
+    c_cruel: 143                # k_cool = 113
+    sigma_cool_ratio: 0.30
+    sigma_e_ratio: 0.88
+    binary_h_cool: [14, 18, 23, 28, 34]
+    sample_budgets_m: [500000, 1000000, 2000000, 4000000]
+
+  setting_C_phase_diagram:      # Wrap-around transition sweep (Sigma_tot / q in [0.25, 0.75])
+    k_cool: 128
+    log2_q: 16
+    q: 65536
+    sigma_e_ratio: 0.80
+    sigma_cool_ratios: [0.15, 0.23, 0.30]
+    binary_h_cool: [10, 20, 30, 40, 50, 60]
+    sample_budgets_m: [500000, 2000000]
+
+exp1_unknown_h:
+  setting_ref: setting_A_256_20
+  binary_h_cool: [26, 38, 52]
+  sample_budgets_m: [1000000, 4000000]
+  stopping_rules:
+    - zero_threshold            # Delta R_bar <= 0
+    - bonferroni_stat           # Delta R_bar <= sqrt(ln(k) / m)
+
+exp2_ora_audit:
+  k_cool: 222
+  log2_q: 20
+  q: 1048576
+  sigma_cool_ratio: 0.23
+  sigma_e_ratios: [0.30, 0.50, 0.70, 0.90]
+  h_cool: [26, 38]
+  base_m0: [250000, 500000, 1000000]
+  augmentation_modes:
+    - none_1x
+    - integer_pairs_w2_4x       # Random signed pairs a_i +/- a_j (w = 2)
+    - hadamard_block_w4_4x      # 4x4 Hadamard signed blocks (w = 4)
+    - oracle_fresh_4x           # Upper-bound reference: 4*m0 independent samples
+  solvers: [euclidean_dual_stepwise, torus_forward_peeling, torus_hybrid]
+
+exp3_ring_lwe:
+  dimensions_n: [128, 256]
+  log2_q: 20
+  q: 1048577                    # NTT-friendly prime q = 1 mod 2n (or 1048583)
+  c_cruel_ratio: 0.15
+  sigma_cool_ratio: 0.23
+  sigma_e_ratio: 0.90
+  binary_h_cool: [20, 32, 44, 52]
+  sample_budgets_m: [500000, 2000000, 4000000]
+  solvers: [euclidean_dual_stepwise, torus_score_dual_sw, torus_forward_peeling, torus_hybrid]
+
+exp3_real_bkz:                  # Optional real fpylll BKZ cross-validation (CPU multiprocessing)
+  n_list: [64, 96]
+  log2_q_list: [14, 16]
+  sigma_init: 3.0
+  bkz_block_size: 20
+  omega: 10
+  num_secrets: 10
+  target_reduced_m: 100000
+  solvers: [euclidean_dual_stepwise, torus_forward_peeling, torus_hybrid]

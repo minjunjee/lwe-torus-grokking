@@ -1,0 +1,34 @@
+# Python / uv / virtualenv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.uv/
+*.egg-info/
+dist/
+build/
+
+# PyTorch / experiment artifacts (keep configs & small summary tables only)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npy
+*.npz
+*.h5
+*.hdf5
+results/raw/
+results/checkpoints/
+wandb/
+runs/
+logs/
+*.log
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~

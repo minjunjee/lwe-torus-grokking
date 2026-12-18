@@ -1,0 +1,123 @@
+# Pillar 2: Repetition Grokking Mechanistic Interpretability & White-Box XAI Distinguisher
+# Faithful to arXiv:2604.03903 Sec. 3 & Appendix D architecture/loss, with M1-M6 XAI probes.
+
+global:
+  output_dir: results/pillar2
+  dtype: float32                # Pure FP32 (125 TFLOPS on Blackwell Pro 6000; avoids BF16 angle jitter)
+  val_size: 4096                # Fixed validation set for M1-M6 probes
+  train_probe_size: 4096        # Fixed training subset for memorization vs. generalization tracking
+  distinguisher_probe_size: 1000 # Matches 2604.03903 Sec. 3 ("1000 reduced LWE samples")
+
+model_default:
+  n_layers: 4
+  d_model: 256
+  n_heads: 4                    # d_model / n_heads = 64 (exact match to 2604.03903 Sec. 3)
+  ffn_dim: 1024
+  activation: gelu
+  dropout: 0.0
+  pooling: max                  # Exact match to FRESCA / 2604.03903
+  use_cool_cruel_emb: true      # Emb3(1_{i <= c})
+
+training_default:
+  optimizer: adamw
+  lr: 3.0e-4
+  weight_decay: 1.0e-2
+  betas: [0.9, 0.999]
+  batch_size: 1024              # Use 256 for local 12GB smoke test or exact 2604.03903 check
+  loss_alpha: 0.1               # Origin-collapse penalty P(r) = alpha*r^2 + beta/r^2
+  loss_beta: 0.1
+  grad_clip: 1.0
+  probe_every_steps: 500        # Log M1-M4 + M6 scalar metrics every 500 steps
+  save_full_ckpt_milestones: [0, 0.25, 0.5, 0.75, 1.0] # Save max 5 full .pt checkpoints/run
+
+probes:
+  dft_angle_bins: 64            # B = 64 bins on [0, 2*pi) for partial-sum harmonic DFT (M4)
+  dft_harmonics: [1, 2, 3]
+  run_causal_ablation: true     # M5 Restricted/Excluded loss & head ablation at milestones
+  blackbox_max_attempts: 15000  # Matches 2604.03903 Sec. 3 ("15,000 model based attempts")
+
+exp4_unreduced_grokking:        # Matches 2604.03903 Sec. 4 Table 2 (cleanest unreduced setting)
+  n: 64
+  log2_q: 20
+  q: 1048576
+  c_cruel: 64                   # All coordinates unreduced
+  noise_sigmas: [0.0, 3.0]      # Noiseless + standard LWE Gaussian noise
+  hamming_weights_h: [3, 4, 5]
+  total_seen_examples: 20000000 # Fixed 20M total seen examples across all R (19,531 steps @ BS=1024)
+  repetitions_R: [1, 4, 10, 20, 50, 100]
+  num_secrets: 3
+  init_seeds_per_secret: 2      # 6 runs per (h, R) cell
+  weight_decay_ablation:        # Run on h=4, R in [20, 100]
+    enabled: true
+    values: [0.0, 1.0e-2]
+
+exp5_mysteries:
+  exp5a_model_scale:            # Explains 2604.03903 Fig. 1 (Model-size scaling stagnation)
+    n: 64
+    log2_q: 20
+    q: 1048576
+    h: 4
+    sigma_e: 3.0
+    total_seen_examples: 20000000
+    repetitions_R: [1, 20]
+    architectures:
+      small: {n_layers: 2, d_model: 128, n_heads: 2, ffn_dim: 512}
+      base:  {n_layers: 4, d_model: 256, n_heads: 4, ffn_dim: 1024}
+      large: {n_layers: 8, d_model: 512, n_heads: 8, ffn_dim: 2048}
+    num_secrets: 3
+    log_grad_snr_first_steps: 5000
+
+  exp5b_cool_interference:      # Explains 2604.03903 Sec. 4 p. 5 Cool-bit interference paradox
+    n: 128
+    log2_q: 20
+    q: 1048576
+    c_cruel: 32                 # k_cool = 96
+    sigma_cool_ratio: 0.23
+    sigma_e_ratio: 0.80
+    h_cruel: 4
+    h_cool_list: [0, 10, 20, 30, 40]
+    cool_cruel_emb_modes: [true, false] # Replicates & explains Appendix C Table 15
+    total_seen_examples: 30000000
+    repetitions_R: [10, 20]
+    num_secrets: 3
+
+exp6_wb_vs_bb:                  # Evaluates saved checkpoints from Exp 4 & Exp 5B
+  source_experiments: [exp4_unreduced_grokking, exp5b_cool_interference]
+  methods:
+    - bb_perturb                # 2604.03903 baseline: |T(a) - T(a + (q/2)e_j)|
+    - wb_grad                   # ||d(x,y) / d(cos,sin)_j||_F
+    - wb_attn                   # Mean incoming key-attention mass across layers/heads
+    - wb_pool                   # Max-pooling argmax selection frequency
+    - wb_combined               # z-score sum of wb_grad + wb_attn + wb_pool
+
+exp7_end_to_end:                # Full integrated Cruel + Cool secret recovery comparison
+  cases:
+    - name: synthetic_n128
+      n: 128
+      log2_q: 20
+      q: 1048576
+      c_cruel: 24
+      sigma_cool_ratio: 0.23
+      sigma_e_ratio: 0.85
+      h_cruel: 4
+      h_cool_list: [25, 35]
+      cool_samples_m: 1000000
+      train_total_examples: 30000000
+      repetition_R: 20
+      num_secrets: 10
+    - name: synthetic_n256_showcase
+      n: 256
+      log2_q: 20
+      q: 1048576
+      c_cruel: 34
+      sigma_cool_ratio: 0.23
+      sigma_e_ratio: 0.90
+      h_cruel: 4
+      h_cool_list: [45, 52]
+      cool_samples_m: 2000000
+      train_total_examples: 50000000
+      repetition_R: 20
+      num_secrets: 3
+  pipelines:
+    - baseline: {distinguisher: bb_perturb, cool_solver: euclidean_dual_stepwise}
+    - proposed: {distinguisher: wb_combined, cool_solver: torus_hybrid}
