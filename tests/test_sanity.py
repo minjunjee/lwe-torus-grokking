@@ -16,16 +16,26 @@ from src.cool_solvers import (
     solve_torus_hybrid,
     solve_torus_score_dual_stepwise,
 )
+from src.grokking_probes import (
+    compute_m3_whitebox_bundle,
+    compute_m4_partial_sum_dft,
+    compute_m5_causal_ablation,
+    compute_ranking_metrics,
+    evaluate_m1_m2,
+    evaluate_m6_wb_vs_bb,
+)
 from src.lwe_data import (
     augment_ora_samples,
     build_negacyclic_matrix,
     compute_gamma_delta,
     generate_ring_lwe_cool,
     generate_synthetic_cool_lwe,
+    generate_synthetic_full_lwe,
     sample_sparse_secret,
     theoretical_ols_attenuation,
     wrap_q,
 )
+from src.transformer_lwe import LWETransformerEncoder, compute_angular_loss
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -141,3 +151,109 @@ def test_3_noiseless_all_solvers() -> None:
     ]:
         res = fn()
         assert torch.equal(res.s_hat.cpu(), s_ter.cpu()), f"Ternary solver {name} failed on noiseless test!"
+
+
+def test_4_transformer_hooks() -> None:
+    """Test 4: LWETransformerEncoder shapes, attention row sums, head/pos ablations, origin-collapse radius."""
+    torch.manual_seed(1234)
+    n, q, c_cruel = 32, 4096, 16
+    model = LWETransformerEncoder(n=n, n_layers=2, d_model=64, n_heads=4, ffn_dim=128).to(DEVICE)
+    s_true = sample_sparse_secret(n, 3, "binary", seed=55, device="cpu")
+    a_b, b_b = generate_synthetic_full_lwe(64, n, q, n, 0.0, 0.0, s_true, seed=56, device=DEVICE, sigma_e_abs=0.0)
+
+    xy, internals = model(a_b, q=q, c_cruel=c_cruel, return_internals=True, retain_ang_grad=True)
+    assert xy.shape == (64, 2)
+    assert len(internals["hidden_states"]) == 3  # 0 (emb) + 2 layers
+    assert len(internals["attn_weights"]) == 2
+    for aw in internals["attn_weights"]:
+        assert aw.shape == (64, 4, n, n)
+        row_err = float((aw.sum(dim=-1) - 1.0).abs().max().item())
+        assert row_err < 1e-5, f"Attention row sum error {row_err}"
+
+    # Verify head ablation changes output
+    xy_abl = model(a_b, q=q, c_cruel=c_cruel, ablate_heads={0: [0, 1]})
+    assert not torch.allclose(xy, xy_abl, atol=1e-5), "Head ablation had no effect!"
+
+    # Verify position masking changes output
+    mp = torch.zeros(n, dtype=torch.bool, device=DEVICE)
+    mp[:8] = True
+    xy_mask = model(a_b, q=q, c_cruel=c_cruel, mask_positions=mp)
+    assert not torch.allclose(xy, xy_mask, atol=1e-5), "Position masking had no effect!"
+
+    # Verify exact A_enum ranking unit test:
+    # Scores put true support (0, 2) at ranks (1, 3) -> rank sum = 4.
+    # Possible 2-subsets: (1,2) sum=3 [#1], (1,3) sum=4 [#2]!
+    sc = torch.tensor([10.0, 8.0, 6.0, 4.0, 2.0]).numpy()
+    st = torch.tensor([1, 0, 1, 0, 0]).numpy()
+    rk = compute_ranking_metrics(sc, st, max_enum_cap=100, recovery_budget=15000)
+    assert rk["A_enum"] == 2 and rk["A_prefix"] == 3 and rk["recovered_15k"] == 1
+
+    # Verify origin-collapse radius around r* = (beta / (1 + alpha))^(1/4) ~ 0.549 on pure random targets
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
+    gen = torch.Generator(device=DEVICE)
+    gen.manual_seed(999)
+    for _ in range(120):
+        a_rand = torch.randint(-q // 2, q // 2, (256, n), generator=gen, device=DEVICE, dtype=torch.int32)
+        b_rand = torch.randint(-q // 2, q // 2, (256,), generator=gen, device=DEVICE, dtype=torch.int64)
+        opt.zero_grad(set_to_none=True)
+        out = model(a_rand, q=q, c_cruel=n)
+        loss, stats = compute_angular_loss(out, b_rand, q=q, alpha=0.1, beta=0.1)
+        loss.backward()
+        opt.step()
+    mean_r = stats["mean_r"]
+    print(f"[Test4] Random-target converged mean_r={mean_r:.4f} (theory ~0.549)")
+    assert 0.45 <= mean_r <= 0.65, f"Unexpected origin-collapse mean_r={mean_r}"
+
+
+def test_5_h3_fast_grokking() -> None:
+    """Test 5: Fast grokking verification at n=32, q=4096, h=3, sigma_e=0, R=20, D0=50K (1,500 steps)."""
+    torch.manual_seed(2026)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(2026)
+
+    n, q, h = 32, 4096, 3
+    D0 = 50_000
+    bs = 512
+    steps = 1500
+    s_true = sample_sparse_secret(n, h, "binary", seed=31415, device="cpu")
+    supp = torch.where(s_true != 0)[0].tolist()
+
+    A_tr, b_tr = generate_synthetic_full_lwe(D0, n, q, n, 0.0, 0.0, s_true, seed=101, device=DEVICE, sigma_e_abs=0.0)
+    A_va, b_va = generate_synthetic_full_lwe(2048, n, q, n, 0.0, 0.0, s_true, seed=202, device=DEVICE, sigma_e_abs=0.0)
+
+    model = LWETransformerEncoder(n=n, n_layers=4, d_model=128, n_heads=4, ffn_dim=512).to(DEVICE)
+    opt = torch.optim.AdamW(model.parameters(), lr=5e-4, weight_decay=1e-2)
+    gen = torch.Generator(device=DEVICE)
+    gen.manual_seed(777)
+    perm = torch.randperm(D0, generator=gen, device=DEVICE)
+    cur = 0
+
+    for step in range(1, steps + 1):
+        if cur + bs > D0:
+            perm = torch.randperm(D0, generator=gen, device=DEVICE)
+            cur = 0
+        idx = perm[cur : cur + bs]
+        cur += bs
+        opt.zero_grad(set_to_none=True)
+        xy = model(A_tr[idx], q=q, c_cruel=n)
+        loss, _ = compute_angular_loss(xy, b_tr[idx], q=q, alpha=0.1, beta=0.1)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+
+    m12 = evaluate_m1_m2(model, A_va, b_va, q=q, c_cruel=n, support_idx=supp)
+    wb = compute_m3_whitebox_bundle(model, A_va[:1000], q=q, c_cruel=n)
+    rk_grad = compute_ranking_metrics(wb["wb_grad"], s_true.numpy(), max_enum_cap=5000)
+    m4 = compute_m4_partial_sum_dft(model, A_va, q=q, c_cruel=n, support_idx=supp, n_bins=64)
+    m5 = compute_m5_causal_ablation(model, A_va, b_va, q=q, c_cruel=n, support_idx=supp)
+    m6 = evaluate_m6_wb_vs_bb(model, A_va[:512], s_true, q=q, c_cruel=n, max_enum_cap=5000)
+
+    print(
+        f"[Test5] val_coh={m12['coherence']:.4f}, mean_r={m12['mean_r']:.4f}, "
+        f"attn_max_enr={m12['max_enrichment']:.2f}x, wb_grad_top3={rk_grad['top_k_recall']:.2f}, "
+        f"m5_restr_coh={m5['restricted_coherence']:.4f}, m5_excl_drop={m5['excluded_pos_mean_drop']:.4f}, "
+        f"m4_out_s3_k1={m4['by_layer_size']['output_xy']['size_3']['k1']:.3f}, "
+        f"m6_speedup={m6['wb_combined']['speedup_vs_bb']:.1f}x"
+    )
+    assert m12["coherence"] > 0.75, f"Fast grokking coherence too low: {m12['coherence']}"
+    assert rk_grad["top_k_recall"] == 1.0, f"wb_grad Top-3 Recall failed: {rk_grad['top_k_recall']}"
