@@ -194,7 +194,14 @@ def run_exp1_main(cfg: Dict[str, Any], device: str, max_m: int | None = None) ->
 
     # Setting C (Phase Diagram)
     sC = e1["setting_C_phase_diagram"]
-    c_methods = ["euclidean_dual_stepwise", "torus_score_dual_sw", "torus_forward_peeling", "joint_torus_opt", "torus_hybrid"]
+    c_methods = [
+        "euclidean_dual_stepwise",
+        "torus_score_dual_sw",
+        "torus_forward_peeling",
+        "joint_torus_opt",
+        "joint_torus_2harmonic",
+        "torus_hybrid",
+    ]
     for m in sC["sample_budgets_m"]:
         if max_m is not None and m > max_m:
             continue
