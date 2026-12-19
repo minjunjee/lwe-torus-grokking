@@ -14,11 +14,22 @@
 
 ## 1. Current Project Status (Update This Block After Each Milestone)
 
-- **Current Phase:** `Phase 0 — Documentation & Configs Complete`
-- **Implemented:** `README.md`, `pyproject.toml`, `docs/01`–`07`, `configs/pillar1_torus_sweep.yaml`, `configs/pillar2_grokking_xai.yaml`, `RESEARCH_LOG.md`
-- **NOT Yet Implemented:** `src/*.py`, `tests/test_sanity.py`
-- **Experiments Run So Far:** `0` (zero experiments executed; ready for GPU server deployment)
-- **Target Hardware:** Up to **NVIDIA RTX PRO 6000 Blackwell** (`sm_120`, 96 GB ECC GDDR7, ~1.8 TB/s, **125 TFLOPS FP32**, **~1.97 TFLOPS FP64 [1:64 ratio]**). Local smoke tests may run on smaller GPUs (e.g., 12 GB RTX 4080) by reducing `batch_size` to `256` and `m` to `500K`.
+- **Current Phase:** `Phase 1 (Pillar 1) 100% COMPLETE + Phase 2 (Pillar 2) Exp 4 Core Complete / Sprint 2 Running on GPU 7`
+- **Implemented & Verified:**
+  - Pillar 1: `src/lwe_data.py`, `src/cool_solvers.py`, `src/run_pillar1.py`, `src/run_exp3b_bkz.py`, `src/run_exp1_centering_ablation.py`
+  - Pillar 2: `src/transformer_lwe.py`, `src/grokking_probes.py`, `src/run_pillar2.py`
+  - Visualization & Tests: `src/plot_figures.py`, `tests/test_sanity.py` (**5/5 PASSED on GPU 7 in 14.09s**), `scripts/run_overnight_tmux.sh`
+  - Documentation & Audit: `docs/01`–`08` (including `docs/08_experimental_findings_and_audit.md`), `RESEARCH_LOG.md`
+- **Completed & Committed Artifacts:**
+  - `results/summaries/exp1_main.csv` (18,340 rows — Settings A Binary/Ternary + 10M Frontier, Setting B, Setting C + 2-Harmonic Ablation)
+  - `results/summaries/exp1_unknown_h.csv` (240 rows — parameter-free unknown-$h$ recovery)
+  - `results/summaries/exp2_ora_audit.csv` (5,760 rows — full 24-cell ORA augmentation audit)
+  - `results/summaries/exp3_ring_lwe.csv` (3,840 rows — 48-cell Ring-LWE benchmark)
+  - `results/summaries/exp3_real_bkz.csv` (1,560 rows — real `fpylll` BKZ-20 cross-validation, 200,800 samples)
+  - `results/figures/fig1`–`fig4` (`.png` 300 DPI + `.pdf` vector)
+- **Active Remote Pipeline (`cs103-gpu`, detached `tmux` `lwe_research`, `CUDA_VISIBLE_DEVICES=7` ONLY):**
+  - Sprint 2: `exp1_centering_ablation` → remaining `Exp 4` → `exp4_wd_n5` (`N=5` paired WD ablation) → `Exp 5A` → `Exp 5B` → `Exp 6` → `Exp 7` → `fig1`–`fig6`
+- **Hardware Used:** `cs103-gpu` **GPU 7 ONLY** (`NVIDIA RTX PRO 6000 Blackwell Server Edition`, `sm_120`, 96 GB ECC GDDR7, `torch==2.11.0+cu128`, `fpylll==0.6.4`).
 
 ---
 
