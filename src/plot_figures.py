@@ -328,16 +328,23 @@ def plot_fig4() -> None:
     ax0.set_title(f"(a) Repetition Grokking & Weight-Decay Memorization Trap (n={r20['meta']['n']}, h={r20['meta']['h_cruel']})")
     ax0.legend(ncol=2, fontsize=8.0, frameon=True, loc="upper left")
 
-    # Middle panel: M2 Support Attention Enrichment & M3 Grad/Pool Enrichment on R=20
+    # Middle panel: ZERO-FALSE-POSITIVE Global Support Probes (M2 all-head mean, M3 Grad/Pool, M6 WB-Combined AUC)
     ax1 = axes[1]
-    ax1.plot(xs20, [t["attn_max_enrichment"] for t in tr20], color="#6a3d9a", lw=2.2, label="M2: Max-Head Support Attn Enrichment (×)")
-    ax1.plot(xs20, [t["grad_support_enrichment"] for t in tr20], color="#ff7f0e", lw=2.0, label="M3: Jacobian Grad Support Enrichment (×)")
+    ax1.plot(xs20, [t["attn_mean_enrichment"] for t in tr20], color="#6a3d9a", lw=2.2, label="M2: Mean-Head Support Attn Enrichment (×)")
+    ax1.plot(xs20, [t["grad_support_enrichment"] for t in tr20], color="#ff7f0e", lw=2.2, label="M3: Jacobian Grad Support Enrichment (×)")
     ax1.plot(xs20, [t["pool_support_enrichment"] for t in tr20], color="#17becf", lw=1.8, ls="--", label="M3: MaxPool Support Enrichment (×)")
     ax1.axhline(1.0, color="#444444", lw=1.0, ls=":", label="Random uniform baseline (1.0×)")
+    # Mark exact pre-grokking WB-Combined detection vs val_coherence >= 0.50
+    t_wb = next((t["seen_examples"] / 1e6 for t in tr20 if t.get("wb_comb_recovered_15k", 0) == 1), None)
+    t_gk = next((t["seen_examples"] / 1e6 for t in tr20 if t["val_coherence"] >= 0.50), None)
+    if t_wb is not None:
+        ax1.axvline(t_wb, color="#d62728", ls="--", lw=1.5, alpha=0.85, label=f"WB-Combined First Recovery ({t_wb:.2f}M)")
+    if t_gk is not None:
+        ax1.axvline(t_gk, color="#1f77b4", ls="-.", lw=1.5, alpha=0.85, label=f"Val Coherence ≥ 0.50 ({t_gk:.2f}M)")
     ax1.set_xlabel("Total Seen Training Examples (Millions)")
     ax1.set_ylabel("Support Enrichment Ratio (×)")
-    ax1.set_title("(b) Pre-Grokking Mechanistic Formation: Attention, Gradient & MaxPool Localization (R=20)")
-    ax1.legend(ncol=2, fontsize=8.5, frameon=True)
+    ax1.set_title("(b) Zero-FP Global Mechanistic Formation & Pre-Grokking Lead Time (R=20)")
+    ax1.legend(ncol=2, fontsize=8.0, frameon=True, loc="upper left")
 
     # Bottom panel: M4 Partial-Sum Harmonic DFT k=1 energy heatmap at final converged milestone
     ax2 = axes[2]

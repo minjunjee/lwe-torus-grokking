@@ -975,6 +975,65 @@ def run_exp7_end_to_end(cfg: Dict[str, Any], device: str) -> None:
     print(f"[Exp7] Complete! Saved {len(rows)} rows -> {out_path}")
 
 
+def run_exp4_wd_n5(cfg: Dict[str, Any], device: str) -> None:
+    """Reviewer #2 Statistical Robustness Upgrade: N=5 paired seeds (wd=0.0 vs wd=0.01) at R=100, h=4, sigma_e=3.0."""
+    e4 = cfg["exp4_unreduced_grokking"]
+    probe_cfg = {**cfg["global"], **cfg["probes"]}
+    model_cfg = dict(cfg["model_default"])
+    train_cfg = dict(cfg["training_default"])
+
+    n = int(e4["n"])
+    q = int(e4["q"])
+    c_cruel = int(e4["c_cruel"])
+    total_seen = int(e4["total_seen_examples"])
+
+    out_path = Path("results/summaries/exp4_grokking_trajectories.json")
+    runs: List[Dict[str, Any]] = []
+    done_ids = set()
+    if out_path.exists():
+        with open(out_path) as f:
+            runs = json.load(f)
+            done_ids = {r["run_id"] for r in runs}
+
+    for wd_val in [0.0, 0.01]:
+        for sid in range(5):
+            rid = f"exp4_wd{wd_val}_sig3.0_h4_R100_s{sid}"
+            if rid in done_ids:
+                continue
+            s_true = sample_sparse_secret(n, 4, "binary", seed=40000 + 4 * 101 + sid * 17, device="cpu")
+            t_cfg = {**train_cfg, "weight_decay": wd_val}
+            res = train_single_run(
+                run_id=rid,
+                n=n,
+                q=q,
+                c_cruel=c_cruel,
+                s_true=s_true,
+                sigma_cool_ratio=0.0,
+                sigma_e_ratio=0.0,
+                sigma_e_abs=3.0,
+                total_seen_examples=total_seen,
+                repetition_R=100,
+                model_cfg=model_cfg,
+                train_cfg=t_cfg,
+                probe_cfg=probe_cfg,
+                seed_data=55000 + 100 * 13 + sid * 7,
+                seed_init=65000 + sid * 31,
+                device=device,
+                ckpt_dir=None,
+                run_m4_m5=(sid == 0),
+            )
+            m = res["meta"]
+            print(
+                f"[Exp4-WD-N5] {rid}: tr_coh={res['trajectory'][-1]['train_coherence']:.4f}, "
+                f"val_coh={m['final_val_coherence']:.4f}, grok_ex={m['first_grok_examples']}, t={m['wall_time_sec']}s"
+            )
+            runs.append(res)
+            done_ids.add(rid)
+            write_json(out_path, runs)
+
+    print(f"[Exp4-WD-N5] Complete! Total Exp4 runs saved: {len(runs)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=str, default="configs/pillar2_grokking_xai.yaml")
@@ -985,6 +1044,7 @@ def main() -> None:
         choices=[
             "fallback_grid",
             "exp4_unreduced_grokking",
+            "exp4_wd_n5",
             "exp5a_model_scale",
             "exp5b_cool_interference",
             "exp6_wb_vs_bb",
@@ -998,10 +1058,18 @@ def main() -> None:
     parser.add_argument("--h-filter", type=int, nargs="+", default=None)
     parser.add_argument("--r-filter", type=int, nargs="+", default=None)
     parser.add_argument("--skip-wd", action="store_true")
+    parser.add_argument("--probe-every", type=int, default=None, help="Override training_default.probe_every_steps")
     args = parser.parse_args()
+
+    # Enable TF32 for linear/attention matmuls on Blackwell (~2x speedup while keeping float64 angle projection exact!)
+    if torch.cuda.is_available():
+        torch.set_float32_matmul_precision("high")
 
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
+
+    if args.probe_every is not None:
+        cfg["training_default"]["probe_every_steps"] = int(args.probe_every)
 
     if args.exp == "fallback_grid":
         run_fallback_grid(cfg, args.device)
@@ -1016,6 +1084,8 @@ def main() -> None:
             r_filter=args.r_filter,
             skip_wd=args.skip_wd,
         )
+    elif args.exp == "exp4_wd_n5":
+        run_exp4_wd_n5(cfg, args.device)
     elif args.exp == "exp5a_model_scale":
         run_exp5a_model_scale(cfg, args.device)
     elif args.exp == "exp5b_cool_interference":

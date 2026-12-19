@@ -77,9 +77,9 @@ exp5_mysteries:
     h_cruel: 4
     h_cool_list: [0, 10, 20, 30, 40]
     cool_cruel_emb_modes: [true, false] # Replicates & explains Appendix C Table 15
-    total_seen_examples: 30000000
-    repetitions_R: [10, 20]
-    num_secrets: 3
+    total_seen_examples: 20000000
+    repetitions_R: [20]
+    num_secrets: 2
 
 exp6_wb_vs_bb:                  # Evaluates saved checkpoints from Exp 4 & Exp 5B
   source_experiments: [exp4_unreduced_grokking, exp5b_cool_interference]
@@ -102,9 +102,9 @@ exp7_end_to_end:                # Full integrated Cruel + Cool synthetic benchma
       h_cruel: 4
       h_cool_list: [25, 35]
       cool_samples_m: 1000000
-      train_total_examples: 30000000
+      train_total_examples: 20000000
       repetition_R: 20
-      num_secrets: 10
+      num_secrets: 5
     - name: synthetic_n256_showcase
       n: 256
       log2_q: 20
@@ -115,7 +115,7 @@ exp7_end_to_end:                # Full integrated Cruel + Cool synthetic benchma
       h_cruel: 4
       h_cool_list: [45, 52]
       cool_samples_m: 2000000
-      train_total_examples: 50000000
+      train_total_examples: 25000000
       repetition_R: 20
       num_secrets: 3
   pipelines:
