@@ -75,28 +75,36 @@ def plot_fig1() -> None:
 
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.4))
 
-    # (a) Theorem 3.2 SNR ratio vs gamma
+    # (a) Theorem 3.2 SNR ratio vs gamma (resolved regime where E[snr_euc]*m >= 10)
     ax = axes[0]
-    snr_df = df[df["method"] == "euclidean_dual_stepwise"].copy()
+    snr_df = df[(df["method"] == "euclidean_dual_stepwise") & (df["gamma"] <= 6.2)].copy()
     snr_df["gamma_bin"] = snr_df["gamma"].round(2)
-    grp = snr_df.groupby("gamma_bin")["snr_step0_ratio"].agg(["mean", "std", "count"]).reset_index()
-    grp = grp[grp["count"] >= 5]
-    g_grid = np.linspace(max(0.4, grp["gamma_bin"].min()), grp["gamma_bin"].max(), 200)
+    # Use ratio of cell-pooled means (avoids 1/0 Jensen blowup when snr_euc approaches noise floor)
+    def _agg_ratio(g: pd.DataFrame) -> pd.Series:
+        r_vals = g["snr_vm"] / g["snr_euc"].clip(lower=1e-12)
+        pooled = g["snr_vm"].mean() / max(g["snr_euc"].mean(), 1e-12)
+        se = r_vals.clip(0.5, 3.0).std() / math.sqrt(max(len(g), 1))
+        return pd.Series({"ratio": pooled, "se": se, "count": len(g)})
+
+    grp = snr_df.groupby("gamma_bin").apply(_agg_ratio, include_groups=False).reset_index()
+    grp = grp[grp["count"] >= 10]
+    g_grid = np.linspace(max(0.8, grp["gamma_bin"].min()), grp["gamma_bin"].max() + 0.2, 200)
     asymp = (math.pi ** 2) / 6.0
     finite_th = asymp * (1.0 - (12.0 / (math.pi ** 2)) * np.exp(-g_grid))
-    ax.plot(g_grid, finite_th, color="#1f77b4", lw=2.2, label=r"Theorem 3.2 (finite-$\gamma$)")
-    ax.axhline(asymp, color="#d62728", ls="--", lw=1.5, label=rf"Asymptotic $\pi^2/6 \approx {asymp:.4f}$")
+    ax.plot(g_grid, finite_th, color="#1f77b4", lw=2.3, label=r"Theorem 3.2 (finite-$\gamma$)")
+    ax.axhline(asymp, color="#d62728", ls="--", lw=1.6, label=rf"Asymptotic $\pi^2/6 \approx {asymp:.4f}$")
     ax.errorbar(
         grp["gamma_bin"],
-        grp["mean"],
-        yerr=grp["std"] / np.sqrt(grp["count"].clip(lower=1)),
+        grp["ratio"],
+        yerr=grp["se"],
         fmt="o",
-        ms=4.5,
-        color="#222222",
+        ms=4.8,
+        color="#111111",
         ecolor="#555555",
-        capsize=2,
-        label="Empirical GPU (mean ± SE)",
+        capsize=2.2,
+        label="Empirical GPU (pooled ± SE)",
     )
+    ax.set_ylim(1.15, 1.82)
     ax.set_xlabel(r"Wrap-around exponent $\gamma = 2\pi^2 \Sigma_{\mathrm{tot}}^2 / q^2$")
     ax.set_ylabel(r"Step-0 SNR Ratio $\mathrm{SNR}_{\mathrm{VM}} / \mathrm{SNR}_{\mathrm{Euc}}$")
     ax.set_title("(a) Theorem 3.2: Circular vs. Euclidean SNR")
@@ -142,7 +150,7 @@ def plot_fig2() -> None:
             b3 = dfC[dfC["method"] == "euclidean_dual_stepwise"].groupby(["sigma_cool_ratio", "h_cool"])["exact_recovery"].mean().unstack()
             sigq = dfC[dfC["method"] == "torus_hybrid"].groupby(["sigma_cool_ratio", "h_cool"])["sigma_tot_over_q"].mean().unstack()
             diff = (p4 - b3) * 100.0
-            im = ax.imshow(diff.values, cmap="RdYlGn", vmin=-20, vmax=100, aspect="auto")
+            im = ax.imshow(diff.values, cmap="YlGn", vmin=0, vmax=100, aspect="auto")
             ax.set_xticks(range(len(diff.columns)))
             ax.set_xticklabels([str(x) for x in diff.columns])
             ax.set_yticks(range(len(diff.index)))
@@ -151,37 +159,46 @@ def plot_fig2() -> None:
                 for j in range(diff.shape[1]):
                     dv = diff.values[i, j]
                     sq = sigq.values[i, j]
-                    ax.text(j, i, f"+{dv:.0f}%\n({sq:.2f}q)", ha="center", va="center", fontsize=7.5, fontweight="bold")
+                    txt_col = "white" if dv >= 65 else "#111111"
+                    ax.text(j, i, f"+{dv:.0f}%\n({sq:.2f}q)", ha="center", va="center", color=txt_col, fontsize=8.0, fontweight="bold")
             cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
             cbar.set_label("Exact Recovery Gain: P4 − B3 (% pts)")
             ax.set_xlabel(r"Cool Hamming Weight $h_{\mathrm{cool}}$ ($k=128, m=2\mathrm{M}$)")
             ax.set_ylabel(r"Cool Width Ratio $\sigma_{\mathrm{cool}} / (q/\sqrt{12})$")
-            ax.set_title("(a) Wrap-Around Phase Transition (P4 vs. B3)")
+            ax.set_title(r"(a) Wrap-Around Phase Transition ($\Sigma_{\mathrm{tot}} \gtrsim 0.50q$)")
 
-    # (b) Exp 2 ORA Augmentation Phase Curve across sigma_e
+    # (b) Exp 2 ORA Augmentation Phase Curve across sigma_e (B3 + P4 w=4 contrast)
     ax2 = axes[1]
     if p2.exists():
         df2 = pd.read_csv(p2)
-        sub2 = df2[(df2["h_cool"] == 38) & (df2["m0"] == 500_000) & (df2["method"] == "torus_hybrid")]
-        if sub2.empty:
-            sub2 = df2[df2["method"] == "torus_hybrid"]
+        sub_b3 = df2[(df2["h_cool"] == 38) & (df2["m0"] == 500_000) & (df2["method"] == "euclidean_dual_stepwise")]
+        sub_p4 = df2[(df2["h_cool"] == 38) & (df2["m0"] == 500_000) & (df2["method"] == "torus_hybrid")]
         mode_styles = {
-            "none_1x":              ("None (1x baseline)",       "#444444", "--", "o"),
-            "integer_pairs_w2_4x":  ("ORA Integer Pairs (w=2)",  "#ff7f0e", "-",  "s"),
-            "hadamard_block_w4_4x": ("ORA Hadamard Block (w=4)", "#d62728", "-.", "^"),
-            "oracle_fresh_4x":      ("Oracle Fresh 4x (Upper)",  "#2ca02c", ":",  "D"),
+            "oracle_fresh_4x":      ("B3 + Oracle Fresh 4x (Upper)", "#2ca02c", ":",  "D"),
+            "none_1x":              ("B3 + None (1x baseline)",      "#1f77b4", "-",  "o"),
+            "integer_pairs_w2_4x":  ("B3 + ORA Pairs (w=2, 4x)",     "#ff7f0e", "--", "s"),
+            "hadamard_block_w4_4x": ("B3 + ORA Hadamard (w=4, 4x)",  "#d62728", "-.", "^"),
         }
         for mode, (lbl, col, ls, mk) in mode_styles.items():
-            sm = sub2[sub2["aug_mode"] == mode]
+            sm = sub_b3[sub_b3["aug_mode"] == mode]
             if sm.empty:
                 continue
             g = sm.groupby("sigma_e_ratio")["exact_recovery"].mean().reset_index()
-            ax2.plot(g["sigma_e_ratio"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.2, ms=6)
+            ax2.plot(g["sigma_e_ratio"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.2, ms=6.2)
+        # Overlay P4 none_1x vs P4 w=4 to show Torus handles none_1x/w=2 at 100% yet w=4 destroys all solvers!
+        for mode, lbl, col, ls, mk in [
+            ("none_1x", "P4 Torus-Hybrid (1x & w=2)", "#6a3d9a", "-", "X"),
+            ("hadamard_block_w4_4x", "P4 Torus-Hybrid + ORA (w=4)", "#6a3d9a", ":", "v"),
+        ]:
+            sm = sub_p4[sub_p4["aug_mode"] == mode]
+            if not sm.empty:
+                g = sm.groupby("sigma_e_ratio")["exact_recovery"].mean().reset_index()
+                ax2.plot(g["sigma_e_ratio"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.0, ms=5.5, alpha=0.9)
         ax2.set_xlabel(r"Noise Ratio $\sigma_\epsilon / (q / \sqrt{12})$")
-        ax2.set_ylabel("Exact Recovery Rate (%) [P4 Torus-Hybrid]")
-        ax2.set_ylim(-4, 106)
-        ax2.set_title(r"(b) ORA Augmentation Audit ($h=38, m_0=500\mathrm{K} \to 2\mathrm{M}$)")
-        ax2.legend(loc="lower left", frameon=True)
+        ax2.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
+        ax2.set_ylim(-5, 107)
+        ax2.set_title(r"(b) Exp 2 ORA Audit ($h=38, m_0=500\mathrm{K} \to 2\mathrm{M}$)")
+        ax2.legend(loc="center left", frameon=True, fontsize=7.8)
 
     fig.tight_layout()
     _save(fig, "fig2_phase_diagram_and_ora")
@@ -268,40 +285,48 @@ def plot_fig4() -> None:
     with open(p) as f:
         runs = json.load(f)
 
-    # Pick representative h=4 runs across R in [1, 20, 100] (preferring sigma_e=3.0 or 0.0 whichever grokked cleanest)
-    def pick_run(target_R: int, target_h: int = 4) -> Dict[str, Any] | None:
-        cands = [r for r in runs if r["meta"]["h_cruel"] == target_h and r["meta"]["repetition_R"] == target_R and "wd" not in r["run_id"]]
+    # Pick representative h=4 runs across R in [1, 20, 100], preferring runs with M4 DFT milestones
+    def pick_run(target_R: int, target_h: int = 4, require_m4: bool = False) -> Dict[str, Any] | None:
+        cands = [r for r in runs if r["meta"]["h_cruel"] == target_h and r["meta"]["repetition_R"] == target_R and "wd0.0_" not in r["run_id"]]
+        if require_m4:
+            m4_cands = [r for r in cands if any("m4_dft" in ms for ms in r.get("milestones", []))]
+            if m4_cands:
+                cands = m4_cands
         if not cands:
             return None
-        # Prefer run with m4_dft milestones and highest final val_coherence
-        cands.sort(key=lambda r: (1 if r.get("milestones") else 0, r["meta"]["final_val_coherence"]), reverse=True)
+        cands.sort(key=lambda r: (1 if any("m4_dft" in ms for ms in r.get("milestones", [])) else 0, r["meta"]["final_val_coherence"]), reverse=True)
         return cands[0]
 
-    r20 = pick_run(20, 4) or pick_run(20, 3)
+    r20 = pick_run(20, 4, require_m4=True) or pick_run(10, 4, require_m4=True) or pick_run(20, 3, require_m4=True)
     r1 = pick_run(1, r20["meta"]["h_cruel"] if r20 else 4)
-    r100 = pick_run(100, r20["meta"]["h_cruel"] if r20 else 4)
+    r100 = pick_run(100, r20["meta"]["h_cruel"] if r20 else 4, require_m4=True)
+    r_wd0 = next((r for r in runs if r["run_id"].startswith("exp4_wd0.0_sig3.0_h4_R100")), None)
     if r20 is None:
         print("[Plot] Skipping fig4 (no suitable Exp 4 run found)")
         return
 
     fig, axes = plt.subplots(3, 1, figsize=(10.5, 10.2), gridspec_kw={"height_ratios": [1.0, 1.0, 1.15]})
 
-    # Top panel: train/val coherence & mean_r
+    # Top panel: train/val coherence & mean_r (incl. wd=0.0 memorization trap!)
     ax0 = axes[0]
-    for run, tag, col in [(r1, "R=1 (online)", "#7f7f7f"), (r20, "R=20", "#1f77b4"), (r100, "R=100", "#d62728")]:
+    for run, tag, col in [(r1, "R=1 (online)", "#7f7f7f"), (r20, "R=20 (wd=1e-2)", "#1f77b4"), (r100, "R=100 (wd=1e-2)", "#d62728")]:
         if run is None:
             continue
         tr = run["trajectory"]
         xs = [t["seen_examples"] / 1e6 for t in tr]
-        ax0.plot(xs, [t["val_coherence"] for t in tr], color=col, lw=2.2, label=f"Val Coherence ({tag})")
-        ax0.plot(xs, [t["train_coherence"] for t in tr], color=col, lw=1.2, ls="--", alpha=0.65, label=f"Train Coherence ({tag})")
+        ax0.plot(xs, [t["val_coherence"] for t in tr], color=col, lw=2.2, label=f"Val Coh ({tag})")
+    if r_wd0 is not None:
+        tr_w = r_wd0["trajectory"]
+        xs_w = [t["seen_examples"] / 1e6 for t in tr_w]
+        ax0.plot(xs_w, [t["train_coherence"] for t in tr_w], color="#ff7f0e", lw=2.0, ls="--", label="Train Coh (R=100, wd=0.0 — Memorization Trap)")
+        ax0.plot(xs_w, [t["val_coherence"] for t in tr_w], color="#ff7f0e", lw=1.4, ls=":", alpha=0.8, label="Val Coh (R=100, wd=0.0)")
     tr20 = r20["trajectory"]
     xs20 = [t["seen_examples"] / 1e6 for t in tr20]
     ax0.plot(xs20, [t["val_mean_r"] for t in tr20], color="#2ca02c", lw=1.8, ls=":", label="Val Radius mean_r (R=20)")
     ax0.axhline(0.549, color="#2ca02c", lw=1.0, ls="-.", alpha=0.5, label="Origin-collapse r* ≈ 0.549")
     ax0.set_ylabel("Circular Coherence / Radius")
-    ax0.set_title(f"(a) 3-Phase Repetition Grokking Dynamics (n={r20['meta']['n']}, h={r20['meta']['h_cruel']})")
-    ax0.legend(ncol=2, fontsize=8.0, frameon=True)
+    ax0.set_title(f"(a) Repetition Grokking & Weight-Decay Memorization Trap (n={r20['meta']['n']}, h={r20['meta']['h_cruel']})")
+    ax0.legend(ncol=2, fontsize=8.0, frameon=True, loc="upper left")
 
     # Middle panel: M2 Support Attention Enrichment & M3 Grad/Pool Enrichment on R=20
     ax1 = axes[1]

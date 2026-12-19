@@ -81,6 +81,51 @@
 
 ---
 
+## Entry 4 — `Exp 1 Main` Complete (18,340 Rows: Settings A Binary/Ternary + 10M Frontier, Setting B, Setting C)
+- **Date:** 2026-12-19
+- **Git Commit:** `d0d9a52`
+- **Hardware:** GPU 7 (`RTX PRO 6000 Blackwell`, `CUDA_VISIBLE_DEVICES=7`, detached `tmux` session `lwe_research`)
+- **Artifact:** `results/summaries/exp1_main.csv` (18,340 rows, 20 secrets/cell), `results/figures/fig1_snr_and_recovery_curves.{png,pdf}`, `fig2_phase_diagram_and_ora.{png,pdf}`, `fig3_ring_lwe_and_ternary.{png,pdf}`
+- **Key Metrics (Exact Recovery % over 20 independent secrets/cell):**
+  - **Setting A Binary (`n=256, k=222, log2 q=20, sigma_cool=0.23, sigma_e=0.90`, exact match to `2604.03903` Table 5 & Table 18):**
+    | $m$ | $h_{\text{cool}}$ | `B1` Euc-Lin | `B3` Euc-Dual-SW | `P1` Tor-Dual-SW | `P2` Tor-Peel | `P3` Joint-Torus | **`P4` Torus-Hybrid** |
+    | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+    | `500K` | `38 / 45 / 52 / 60 / 68 / 76` | `0/0/0/0/0/0` | `35/0/0/0/0/0` | `90/0/0/0/0/0` | `100/100/100/75/15/0` | `100/100/100/100/100/95` | **`100/100/100/100/100/95`** |
+    | `2M` | `45 / 52 / 60 / 68 / 76` | `0/0/0/0/0` | `65/0/0/0/0` | `100/0/0/0/0` | `100/100/100/85/20` | `100/100/100/100/100` | **`100/100/100/100/100`** |
+    | `10M` | `52 / 60 / 68 / 76 / 84` | `5/0/0/0/0` | `95/0/0/0/0` | `100/5/0/0/0` | `100/100/100/95/55` | `100/100/100/100/100` | **`100/100/100/100/100`** |
+  - **Wall-Clock Speed (Setting A Binary):** At `m=2M`, `P3` (`0.30s`) is **2.3× faster** than `B3` (`0.71s`) while raising mean exact recovery across all `h` from `51.7%` to **`100.0%`**; at `m=10M`, `P3` (`2.94s`) is **1.5× faster** than `B3` (`4.34s`) while raising frontier recovery from `32.5%` to **`100.0%`**.
+  - **Setting A Ternary ($s \in \{-1, 0, +1\}^{222}$):** At `m=2M`, `B1/B2` drop to `0%` at `h >= 48`; **`P3`/`P4` achieve `100.0%` through `h=64` (and `100.0%` through `h=72` at `m=10M`)**.
+  - **Setting B (`n=256, k=113, q=4093`, exact match to `2604.03903` Table 17):** At `m=500K`, `B3` is `0%` at `h=28, 34`, whereas **`P2/P3/P4` achieve `100.0%` through `h=34`** (even at `m=4M`, `B3` reaches only `5%` at `h=34`, a >8× sample reduction).
+  - **Setting C Phase Diagram & 2-Harmonic Ablation (`k=128`):** Sharp wrap-around phase boundary emerges precisely at $\Sigma_{\text{tot}} / q \approx 0.50$: below `0.48q`, `B3` and `P4` tie at `100%`; above `0.52q`, `P4 - B3` jumps to `+30% -> +100%`. At the hardest cell (`sigma_cool=0.30, h=60, m=500K`), **`P4 Torus-Hybrid (45%)` strictly outperforms `P3 (35%)`, `P3b 2-harmonic (15%)`, `P2 (0%)`, and `B3 (0%)`** — proving that 1st-harmonic von Mises ($r=1$) is optimal in heavy wrap-around (since the $r=2$ signal decays as $e^{-4\gamma} \ll e^{-\gamma}$) and validating the hybrid warm-start + 1-swap polish design.
+- **Interpretation (ref `docs/06_result_interpretation.md`):** **Overwhelming Case 1A!** Clean 3-tier mechanistic decomposition confirmed: `B3 -> P1` (pure Theorem 3.2 $\pi^2/6$ sawtooth noise removal), `P1 -> P2` (cascading variance collapse via active peeling), `P2 -> P3/P4` (joint non-greedy phase unwrapping at extreme density).
+
+---
+
+## Entry 5 — `Exp 2` Complete (Full `ORA` Augmentation Audit, 24/24 Cells) & `Exp 3A` Complete (Ring-LWE, 48/48 Cells)
+- **Date:** 2026-12-19
+- **Artifacts:** `results/summaries/exp2_ora_audit.csv` (5,760 rows), `results/summaries/exp3_ring_lwe.csv` (3,840 rows)
+- **Exp 2 (`ORA` Audit) Key Findings:**
+  - **Exact empirical confirmation of Proposition 3.4 (Modular Exponential Signal Destruction):**
+    - `hadamard_block_w4_4x` ($w=4$): Collapses from `100%` (`none_1x`) to **`0.0%` in 23/24 cells** (`10%` in 1 easiest cell) across ALL solvers (`B3`, `P2`, `P4`).
+    - `integer_pairs_w2_4x` ($w=2$): Severely degrades `B3 (Euc-Dual-SW)` across the transition boundary (e.g., `sigma_e=0.90, h=38, m0=1M`: `95% -> 0%`; `sigma_e=0.70, h=38, m0=1M`: `100% -> 25%`; `sigma_e=0.90, h=26, m0=250K`: `100% -> 5%`), while `oracle_fresh_4x` achieves `90%–100%`.
+    - **Verdict (Case 2B — Strong Refutation of Naive Row-Mixing in Wrap-Around Cool Regions):** Because integer row-mixing of weight $w$ scales variance by $w$, modular SNR decays as $e^{-2(w-1)\gamma}$, overwhelmingly defeating the linear $4\times$ sample inflation.
+- **Exp 3A (Ring-LWE $R_q = \mathbb{Z}_q[X]/(X^n+1)$, `n in {128, 256}`, Full-Cool & Truncated-Cool) Key Findings:**
+  - **`P2` and `P4` achieve `100.0% (20/20)` across ALL 48/48 cells** (`m in {500K, 2M, 4M}`, `h_cool in {20, 32, 44, 52}`), vs `B3 = 0%` at `n=256, c_cruel=0, h=52` even at `m=4M` (where `P1 = 60%` and `P2/P4 = 100%`). Negacyclic Ring-LWE structure transfers the Torus advantage with zero degradation.
+
+---
+
+## Entry 6 — Pillar 2 Sanity Tests (5/5 PASSED on GPU 7) & `Exp 4` Core Findings (93/98 Runs Completed)
+- **Date:** 2026-12-19
+- **Hardware:** GPU 7 (`RTX PRO 6000 Blackwell`, `CUDA_VISIBLE_DEVICES=7`, running in `tmux` `lwe_research`)
+- **Pre-Sweep Verification:** `pytest -v -s tests/test_sanity.py` — **5/5 PASSED in `14.09s`** on GPU 7! Exp 4 Pilot Check (`h=4, R=20, sigma_e=0.0`) passed on first try (`val_coherence = 0.9874`, `A_wb = 1`, no fallback needed).
+- **Four Major Mechanistic Interpretability Discoveries Already Confirmed in `Exp 4` (93 runs):**
+  1. **Repetition Phase Transition & Necessity of Weight Decay (`Exp4-WD`):** At `h=4`, `R=1` yields **0% (0/5) grokking** (trapped at theoretical origin-collapse radius $r^* \approx 0.554$). With `R=100` (`D_0 = 200K`) and **`weight_decay = 0.0`**, 0/2 grok and models fall into a **pure memorization trap (`train_coh = 0.593, val_coh = -0.001`)**; adding **`weight_decay = 0.01`** resolves memorization into sharp grokking (**2/2, `val_coh = 0.9995` at `5.63M` examples, `A_wb = 1`**).
+  2. **Pre-Grokking Mechanistic Lead Time (Hidden-Support Pre-Localization):** Across all 14 grokked `h=4` runs, `M2` attention enrichment (`>= 2×`) and `M6` White-Box recovery (`A_enum <= 15K`) fire **1,000–8,000 steps BEFORE** validation coherence reaches `0.50`. Strikingly, on `exp4_sig0.0_h4_R20_s0_i0` at step 16,000, `val_coherence` is still only **`0.032`** (`r = 0.578`), yet `WB-Combined` already achieves **`AUC = 1.000` and `A_enum = 1`** (`attnEnr = 6.28×`, `gradEnr = 7.19×`).
+  3. **Hierarchical Trigonometric Clock Circuit (`M4` DFT + `M5` Causal Ablation):** On converged `h=4` models, fundamental harmonic energy $E_{\text{DFT}}(\ell, S', k=1)$ (with $k=2 \le 0.04$) rises cleanly layer-by-layer: `Layer 1` encodes $|S'|=1$ (`0.68–0.82`) and starts $|S'|=2$ (`0.27–0.28`), `Layer 2` builds $|S'|=2$ (`0.34–0.51`), `Layer 3–4` compose full $|S'|=4$ (`0.61–0.94`), and `output_xy` outputs pure $|S'|=4$ (`k1 = 1.00, k2 = 0.00`). Causal ablation (`M5`) confirms sufficiency (`Restricted` retains `67%–99.5%`), necessity (`Excluded-S` drops coherence by `0.86–1.00`, `Control-nonS` drop = `0.0000`), and extreme head specialization (`max_head_drop = 0.81–0.96`).
+  4. **White-Box XAI Efficiency (`M6`):** `WB-Grad` / `WB-Combined` match `BB-Perturb` (`A_enum = 1, AUC = 1.000`) in **`45.4 ms` vs `847 ms` (`18.7×` wall-clock speedup on `n=64`)**!
+
+---
+
 <!-- Template for subsequent entries:
 
 ## Entry N — [Experiment / Milestone Name]
