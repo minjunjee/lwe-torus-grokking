@@ -399,10 +399,12 @@ def plot_fig5() -> None:
         ax0.set_title("(a) Exp 5A: Model Scale & Gradient SNR")
         ax0.legend(fontsize=7.8, frameon=True)
 
-    # (b) Exp 5B Cool-bit interference & Emb3 effect
+    # (b) Exp 5B Cool-bit interference & Emb3 effect (prefers calibrated Exp 5B-clean if present)
     ax1 = axes[1]
-    if p5b.exists():
-        with open(p5b) as f:
+    p5bc = Path("results/summaries/exp5b_cool_interference_clean.json")
+    use_p5b = p5bc if p5bc.exists() else p5b
+    if use_p5b.exists():
+        with open(use_p5b) as f:
             r5b = json.load(f)
         for emb3, R, col, ls, mk in [
             (True, 20, "#1f77b4", "-", "o"),
@@ -418,12 +420,18 @@ def plot_fig5() -> None:
                 by_h.setdefault(r["meta"]["h_cool"], []).append(r["meta"]["final_val_coherence"])
             hs = sorted(by_h.keys())
             means = [float(np.mean(by_h[h])) for h in hs]
-            ax1.plot(hs, means, color=col, ls=ls, marker=mk, lw=2.0, label=f"Emb3={emb3}, R={R}")
-        ax1.set_xlabel(r"Cool Hamming Weight $h_{\mathrm{cool}}$ ($n=128, h_{\mathrm{cruel}}=4$)")
+            ax1.plot(hs, means, color=col, ls=ls, marker=mk, lw=2.2, ms=6, label=f"Emb3={emb3} (R={R})")
+        # Overlay theoretical oracle coherence if available
+        oracles = {r["meta"]["h_cool"]: r["meta"]["oracle_cruel_coherence"] for r in r5b if "oracle_cruel_coherence" in r["meta"]}
+        if oracles:
+            hs_o = sorted(oracles.keys())
+            ax1.plot(hs_o, [oracles[h] for h in hs_o], color="#444444", ls=":", lw=1.8, label=r"Cruel-Only Oracle $e^{-\gamma_{\mathrm{cool}+\epsilon}}$")
+        hc_label = r"h_{\mathrm{cruel}}=3" if use_p5b == p5bc else r"h_{\mathrm{cruel}}=4"
+        ax1.set_xlabel(rf"Cool Hamming Weight $h_{{\mathrm{{cool}}}}$ ($n=128, {hc_label}$)")
         ax1.set_ylabel("Final Validation Coherence")
-        ax1.set_ylim(-0.05, 1.05)
+        ax1.set_ylim(-0.05, 1.06)
         ax1.set_title("(b) Exp 5B: Cool-Bit Interference & Emb3")
-        ax1.legend(fontsize=8.0, frameon=True)
+        ax1.legend(fontsize=7.8, frameon=True)
 
     # (c) M5 Causal Ablation Bar Chart from best converged Exp 4 run
     ax2 = axes[2]

@@ -152,68 +152,81 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="cuda:0")
     parser.add_argument("--num-secrets", type=int, default=20)
     parser.add_argument("--m", type=int, default=2_000_000)
+    parser.add_argument("--mode", type=str, choices=["standard", "tight"], default="standard")
     args = parser.parse_args()
 
-    k, q = 222, 1048576
-    scr, ser = 0.23, 0.90
-    h_list = [38, 45, 52, 60, 68, 76]
-    out_path = Path("results/summaries/exp1_centering_ablation.csv")
+    if args.mode == "standard":
+        configs = [
+            ("setting_A_m2M", 222, 1048576, 0.23, 0.90, args.m, [38, 45, 52, 60, 68, 76]),
+        ]
+        out_path = Path("results/summaries/exp1_centering_ablation.csv")
+    else:
+        # Tight-budget extreme-density stress test where even B3_euc_dynamic_centered hits the pi^2/6 wall!
+        configs = [
+            ("setting_A_m500K_dense", 222, 1048576, 0.23, 0.90, 500_000, [60, 76, 90, 100, 111]),
+            ("setting_C_sc030_m500K", 128, 65536, 0.30, 0.80, 500_000, [30, 40, 50, 60]),
+        ]
+        out_path = Path("results/summaries/exp1_centering_ablation_tight.csv")
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rows: List[Dict[str, Any]] = []
 
-    for h_cool in h_list:
-        p = float(h_cool) / float(k)
-        for sid in range(args.num_secrets):
-            sec_seed = 42 + sid * 1009 + h_cool * 31
-            data_seed = sec_seed * 17 + args.m
-            s_true = sample_sparse_secret(k, h_cool, "binary", seed=sec_seed, device=args.device)
-            A_f32, b_i64 = generate_synthetic_cool_lwe(args.m, k, q, scr, ser, s_true, seed=data_seed, device=args.device)
-            xtx = _chunked_xtx_f64(A_f32)
+    for label, k, q, scr, ser, m_use, h_list in configs:
+        for h_cool in h_list:
+            p = float(h_cool) / float(k)
+            for sid in range(args.num_secrets):
+                sec_seed = 42 + sid * 1009 + h_cool * 31 + (0 if k == 222 else 5555)
+                data_seed = sec_seed * 17 + m_use
+                s_true = sample_sparse_secret(k, h_cool, "binary", seed=sec_seed, device=args.device)
+                A_f32, b_i64 = generate_synthetic_cool_lwe(m_use, k, q, scr, ser, s_true, seed=data_seed, device=args.device)
+                xtx = _chunked_xtx_f64(A_f32)
 
-            solvers = [
-                ("B3_euc_dual_uncentered", lambda: solve_euclidean_stepwise(A_f32, b_i64, q, h_cool, True, "binary", xtx)),
-                ("B1_euc_linear_centered", lambda: solve_euclidean_linear_centered(A_f32, b_i64, q, h_cool, xtx)),
-                ("B3_euc_dynamic_centered", lambda: solve_dynamic_centered_stepwise(A_f32, b_i64, q, h_cool, "euclidean", xtx)),
-                ("P1_torus_dynamic_centered", lambda: solve_dynamic_centered_stepwise(A_f32, b_i64, q, h_cool, "torus", None)),
-                ("P2_torus_peel_uncentered", lambda: solve_torus_forward_peeling(A_f32, b_i64, q, h_cool, "binary")),
-                ("P3_joint_torus", lambda: solve_joint_torus_opt(A_f32, b_i64, q, h_cool, "binary", seed=sec_seed)),
-                ("P4_torus_hybrid", lambda: solve_torus_hybrid(A_f32, b_i64, q, h_cool, "binary", seed=sec_seed)),
-            ]
-            for nm, fn in solvers:
-                res = fn()
-                exact = int(torch.equal(res.s_hat.cpu(), s_true.cpu()))
-                herr = int((res.s_hat.cpu() != s_true.cpu()).sum().item())
-                rows.append(
-                    {
-                        "k": k,
-                        "q": q,
-                        "m": args.m,
-                        "h_cool": h_cool,
-                        "density_p": round(p, 4),
-                        "method": nm,
-                        "secret_id": sid,
-                        "exact_recovery": exact,
-                        "hamming_error": herr,
-                        "R_bar_final": round(res.r_bar_final, 6),
-                        "wall_time_sec": round(res.wall_time_sec, 4),
-                    }
-                )
-            del A_f32, b_i64, xtx
-            torch.cuda.empty_cache()
+                solvers = [
+                    ("B3_euc_dual_uncentered", lambda: solve_euclidean_stepwise(A_f32, b_i64, q, h_cool, True, "binary", xtx)),
+                    ("B1_euc_linear_centered", lambda: solve_euclidean_linear_centered(A_f32, b_i64, q, h_cool, xtx)),
+                    ("B3_euc_dynamic_centered", lambda: solve_dynamic_centered_stepwise(A_f32, b_i64, q, h_cool, "euclidean", xtx)),
+                    ("P1_torus_dynamic_centered", lambda: solve_dynamic_centered_stepwise(A_f32, b_i64, q, h_cool, "torus", None)),
+                    ("P2_torus_peel_uncentered", lambda: solve_torus_forward_peeling(A_f32, b_i64, q, h_cool, "binary")),
+                    ("P3_joint_torus", lambda: solve_joint_torus_opt(A_f32, b_i64, q, h_cool, "binary", seed=sec_seed)),
+                    ("P4_torus_hybrid", lambda: solve_torus_hybrid(A_f32, b_i64, q, h_cool, "binary", seed=sec_seed)),
+                ]
+                for nm, fn in solvers:
+                    res = fn()
+                    exact = int(torch.equal(res.s_hat.cpu(), s_true.cpu()))
+                    herr = int((res.s_hat.cpu() != s_true.cpu()).sum().item())
+                    rows.append(
+                        {
+                            "config": label,
+                            "k": k,
+                            "q": q,
+                            "sigma_cool_ratio": scr,
+                            "sigma_e_ratio": ser,
+                            "m": m_use,
+                            "h_cool": h_cool,
+                            "density_p": round(p, 4),
+                            "method": nm,
+                            "secret_id": sid,
+                            "exact_recovery": exact,
+                            "hamming_error": herr,
+                            "R_bar_final": round(res.r_bar_final, 6),
+                            "wall_time_sec": round(res.wall_time_sec, 4),
+                        }
+                    )
+                del A_f32, b_i64, xtx
+                torch.cuda.empty_cache()
 
-        with open(out_path, "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-            w.writeheader()
-            w.writerows(rows)
-        # Print cell summary
-        cell = [r for r in rows if r["h_cool"] == h_cool]
-        summary = " | ".join(
-            f"{m[:10]}={100*sum(r['exact_recovery'] for r in cell if r['method']==m)/args.num_secrets:.0f}%"
-            for m in [s[0] for s in solvers]
-        )
-        print(f"[CenteringAbl h={h_cool} (p={p:.2f})]: {summary}")
+            with open(out_path, "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                w.writeheader()
+                w.writerows(rows)
+            cell = [r for r in rows if r["config"] == label and r["h_cool"] == h_cool]
+            summary = " | ".join(
+                f"{m[:10]}={100*sum(r['exact_recovery'] for r in cell if r['method']==m)/args.num_secrets:.0f}%"
+                for m in [s[0] for s in solvers]
+            )
+            print(f"[CenteringAbl {label} h={h_cool} (p={p:.2f})]: {summary}")
 
-    print(f"[CenteringAbl] COMPLETE! Saved {len(rows)} rows -> {out_path}")
+    print(f"[CenteringAbl-{args.mode}] COMPLETE! Saved {len(rows)} rows -> {out_path}")
 
 
 if __name__ == "__main__":
