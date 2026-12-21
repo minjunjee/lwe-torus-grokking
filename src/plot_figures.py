@@ -57,6 +57,40 @@ METHOD_STYLE = {
 FIG_DIR = Path("results/figures")
 
 
+def _wilson_ci_pct(values: np.ndarray, z: float = 1.96) -> tuple[float, float, float]:
+    """Return (p*100, err_low*100, err_high*100) for Wilson 95% CI of binary exact_recovery."""
+    arr = np.asarray(values, dtype=float)
+    n = int(arr.size)
+    if n == 0:
+        return 0.0, 0.0, 0.0
+    p = float(arr.mean())
+    denom = 1.0 + (z * z) / n
+    center = (p + (z * z) / (2.0 * n)) / denom
+    half = (z / denom) * math.sqrt((p * (1.0 - p)) / n + (z * z) / (4.0 * n * n))
+    lo = max(0.0, center - half)
+    hi = min(1.0, center + half)
+    return p * 100.0, max(0.0, (p - lo) * 100.0), max(0.0, (hi - p) * 100.0)
+
+
+def _plot_wilson_curve(ax: plt.Axes, df: pd.DataFrame, x_col: str, lbl: str, col: str, ls: str, mk: str, lw: float = 2.0, ms: float = 5.5, alpha: float = 1.0) -> None:
+    xs, ys, lo_e, hi_e = [], [], [], []
+    for xv, grp in df.groupby(x_col):
+        y, lo, hi = _wilson_ci_pct(grp["exact_recovery"].values)
+        xs.append(xv)
+        ys.append(y)
+        lo_e.append(lo)
+        hi_e.append(hi)
+    eb = ax.errorbar(
+        xs, ys, yerr=[lo_e, hi_e], label=lbl, color=col, ecolor=col,
+        ls=ls, marker=mk, lw=lw, ms=ms, capsize=2.0, elinewidth=1.2, alpha=alpha,
+    )
+    # Set error bar cap & line alpha = 0.5 while keeping main curve sharp
+    for bar_coll in eb[2]:
+        bar_coll.set_alpha(0.5)
+    for cap in eb[1]:
+        cap.set_alpha(0.5)
+
+
 def _save(fig: plt.Figure, stem: str) -> None:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     fig.savefig(FIG_DIR / f"{stem}.png", dpi=300, bbox_inches="tight")
@@ -120,7 +154,7 @@ def plot_fig1() -> None:
             if ms.empty:
                 continue
             g = ms.groupby("h_cool")["exact_recovery"].mean().reset_index()
-            ax_i.plot(g["h_cool"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.0, ms=5.5)
+            _plot_wilson_curve(ax_i, ms, "h_cool", lbl, col, ls, mk, lw=2.0, ms=5.5)
         ax_i.set_xlabel(r"Cool Hamming weight $h_{\mathrm{cool}}$ ($k=222, \log_2 q=20$)")
         ax_i.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax_i.set_ylim(-4, 106)
@@ -183,8 +217,7 @@ def plot_fig2() -> None:
             sm = sub_b3[sub_b3["aug_mode"] == mode]
             if sm.empty:
                 continue
-            g = sm.groupby("sigma_e_ratio")["exact_recovery"].mean().reset_index()
-            ax2.plot(g["sigma_e_ratio"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.2, ms=6.2)
+            _plot_wilson_curve(ax2, sm, "sigma_e_ratio", lbl, col, ls, mk, lw=2.2, ms=6.2)
         # Overlay P4 none_1x vs P4 w=4 to show Torus handles none_1x/w=2 at 100% yet w=4 destroys all solvers!
         for mode, lbl, col, ls, mk in [
             ("none_1x", "P4 Torus-Hybrid (1x & w=2)", "#6a3d9a", "-", "X"),
@@ -192,8 +225,7 @@ def plot_fig2() -> None:
         ]:
             sm = sub_p4[sub_p4["aug_mode"] == mode]
             if not sm.empty:
-                g = sm.groupby("sigma_e_ratio")["exact_recovery"].mean().reset_index()
-                ax2.plot(g["sigma_e_ratio"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.0, ms=5.5, alpha=0.9)
+                _plot_wilson_curve(ax2, sm, "sigma_e_ratio", lbl, col, ls, mk, lw=2.0, ms=5.5, alpha=0.9)
         ax2.set_xlabel(r"Noise Ratio $\sigma_\epsilon / (q / \sqrt{12})$")
         ax2.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax2.set_ylim(-5, 107)
@@ -223,8 +255,7 @@ def plot_fig3() -> None:
             ms = dfT[dfT["method"] == mname]
             if ms.empty:
                 continue
-            g = ms.groupby("h_cool")["exact_recovery"].mean().reset_index()
-            ax.plot(g["h_cool"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.0, ms=5.5)
+            _plot_wilson_curve(ax, ms, "h_cool", lbl, col, ls, mk, lw=2.0, ms=5.5)
         ax.set_xlabel(r"Ternary Cool Weight $h_{\mathrm{cool}}$ ($s \in \{-1, 0, +1\}^{222}, m=2\mathrm{M}$)")
         ax.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax.set_ylim(-4, 106)
@@ -244,12 +275,18 @@ def plot_fig3() -> None:
         w = 0.19
         for idx, mname in enumerate(m_order):
             lbl, col, _, _ = METHOD_STYLE[mname]
-            vals = [sub3[(sub3["h_cool"] == hv) & (sub3["method"] == mname)]["exact_recovery"].mean() * 100.0 for hv in h_vals]
-            ax2.bar(x + (idx - (len(m_order) - 1) / 2.0) * w, vals, width=w, label=lbl, color=col, edgecolor="white", lw=0.6)
+            cis = [_wilson_ci_pct(sub3[(sub3["h_cool"] == hv) & (sub3["method"] == mname)]["exact_recovery"].values) for hv in h_vals]
+            vals = [c[0] for c in cis]
+            yerr = [[c[1] for c in cis], [c[2] for c in cis]]
+            ax2.bar(
+                x + (idx - (len(m_order) - 1) / 2.0) * w, vals, width=w, label=lbl, color=col,
+                edgecolor="white", lw=0.6, yerr=yerr, capsize=2.0,
+                error_kw={"ecolor": col, "alpha": 0.5, "elinewidth": 1.2},
+            )
         ax2.set_xticks(x)
         ax2.set_xticklabels([f"h={hv}" for hv in h_vals])
         ax2.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
-        ax2.set_ylim(0, 108)
+        ax2.set_ylim(-4, 108)
         ax2.set_title(r"(b) Ring-LWE $R_q = \mathbb{Z}_q[X]/(X^{256}+1)$ ($m=2\mathrm{M}$)")
         ax2.legend(loc="lower left", frameon=True, fontsize=7.6)
 
@@ -265,8 +302,7 @@ def plot_fig3() -> None:
             if ms.empty:
                 continue
             lbl, col, ls, mk = METHOD_STYLE[mname]
-            g = ms.groupby("h_cool")["exact_recovery"].mean().reset_index()
-            ax3.plot(g["h_cool"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.0, ms=5.5)
+            _plot_wilson_curve(ax3, ms, "h_cool", lbl, col, ls, mk, lw=2.0, ms=5.5)
         ax3.set_xlabel(r"Cool Weight $h_{\mathrm{cool}}$ (Real BKZ-20, $n=96, k=84, m=100\mathrm{K}$)")
         ax3.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax3.set_ylim(-4, 106)
@@ -558,8 +594,7 @@ def plot_fig7() -> None:
             ms = sub[sub["method"] == mname]
             if ms.empty:
                 continue
-            g = ms.groupby("h_cool")["exact_recovery"].mean().reset_index()
-            ax.plot(g["h_cool"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.2, ms=6.0)
+            _plot_wilson_curve(ax, ms, "h_cool", lbl, col, ls, mk, lw=2.2, ms=6.0)
         ax.set_xlabel(r"Binary Cool Hamming Weight $h_{\mathrm{cool}}$")
         ax.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
         ax.set_ylim(-5, 107)

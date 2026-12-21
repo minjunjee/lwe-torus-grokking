@@ -139,6 +139,24 @@
 
 ---
 
+## Entry 8 — Revision T2 (Public Code Check), T4 (Threshold Holdout), T6 (Wilson 95% CI Replot)
+- **Date:** 2026-12-21
+- **T2 (`arXiv:2604.03903` Public Code Check):**
+  - **Result:** 공개 코드 없음. `https://arxiv.org/html/2604.03903v1` 내 `github.com` 링크는 `arXiv/html_feedback`, `brucemiller/LaTeXML`뿐. 웹 검색의 `facebookresearch/LWE-benchmarking`은 `ePrint 2024/1229` (IEEE S&P 2025) 저장소(`uSVP, SALSA, Cool&Cruel, Dual Hybrid MitM`)이며 `2604.03903` Alg. 1 코드 없음.
+  - **Output:** `docs/09_baseline_reproduction_notes.md` (`exp1_baseline_reproduction.csv` 미생성).
+- **T4 (Detection Threshold Holdout — 20 Run-Level Splits):**
+  - **Input:** `results/summaries/exp4_grokking_trajectories.json` (`h=5` 실패 런 `30`개 / 체크포인트 `1,260`개, `h=4` 그로킹 성공 런 `17`개).
+  - **Output:** `results/summaries/exp6_threshold_holdout.csv`
+  - **Summary (20 splits, run-level 50/50 split):**
+    - `thr_attn = max(A) × 1.1`: min `1.8273`, max `1.9133`, mean `1.8863` (`<= 2.0`: `20/20` splits). Holdout FPR mean `0.000000`, max `0.000000` (`0/12,520`). Lead time median range `[1000, 1000]` steps (`neg=0, miss=0`).
+    - `thr_auc = max(A) + 0.02`: min `0.8234`, max `0.8878`, mean `0.8673` (`<= 0.90`: `20/20` splits). Holdout FPR mean `0.001841`, max `0.010937` (`23/12,520`). Lead time median range `[1500, 1500]` steps (`neg=0, miss=0`).
+- **T6 (Wilson 95% CI Error Bars Replot):**
+  - **Backup:** 기존 그림을 `results/figures/old/`로 이동.
+  - **Updated:** `fig1_snr_and_recovery_curves`, `fig2_phase_diagram_and_ora`, `fig3_ring_lwe_and_ternary`, `fig7_centering_decomposition` (`.png` 300 DPI + `.pdf`).
+  - **Panels updated:** `fig1(b)(c)`, `fig2(b)`, `fig3(a)(b)(c)`, `fig7(a)(b)` — Wilson 95% CI (`z=1.96`, `alpha=0.5`, `capsize=2.0`, 선 색 동일).
+
+---
+
 <!-- Template for subsequent entries:
 
 ## Entry N — [Experiment / Milestone Name]
