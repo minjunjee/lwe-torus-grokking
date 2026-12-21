@@ -295,6 +295,181 @@ def solve_euclidean_stepwise(
     return SolverResult(s_hat=g, r_bar_init=r_init, r_bar_final=r_fin, wall_time_sec=time.perf_counter() - t0, extra={})
 
 
+def _matvec_f64_round_int64(A_f32: torch.Tensor, c_f64: torch.Tensor, chunk_size: int = 1_000_000) -> torch.Tensor:
+    """Compute round(A @ c) in float64 chunks -> int64."""
+    m = A_f32.shape[0]
+    out = torch.empty(m, dtype=torch.int64, device=A_f32.device)
+    for st in range(0, m, chunk_size):
+        en = min(st + chunk_size, m)
+        out[st:en] = torch.mv(A_f32[st:en].to(torch.float64), c_f64).round().to(torch.int64)
+    return out
+
+
+def _wrap_iter_ols_f64(
+    A_f32: torch.Tensor,
+    y_i64: torch.Tensor,
+    q: int,
+    active_idx: torch.Tensor,
+    xtx_sub: torch.Tensor,
+    c_init: torch.Tensor,
+    max_iter: int = 20,
+    tol: float = 1e-3,
+) -> Tuple[torch.Tensor, int]:
+    """Iteratively wrap-corrected Euclidean OLS on active columns."""
+    dev = A_f32.device
+    n_act = int(active_idx.numel())
+    eye = torch.eye(n_act, dtype=torch.float64, device=dev) * 1e-8
+    A_sub = A_f32[:, active_idx] if n_act < A_f32.shape[1] else A_f32
+    c = c_init.clone().to(dtype=torch.float64, device=dev)
+    xtx_reg = xtx_sub + eye
+    n_iters = 0
+    for it in range(1, max_iter + 1):
+        n_iters = it
+        pred = _matvec_f64_round_int64(A_sub, c)
+        r = wrap_q(y_i64 - pred, q)
+        xty = _chunked_xty_f64(A_f32, r, active_idx)
+        delta = torch.linalg.solve(xtx_reg, xty)
+        c = c + delta
+        if float(delta.abs().max().item()) < tol:
+            break
+    return c, n_iters
+
+
+def solve_euclidean_wrap_iter(
+    A_f32: torch.Tensor,
+    b_i64: torch.Tensor,
+    q: int,
+    h_cool: int,
+    secret_type: str = "binary",
+    xtx_cache: Optional[torch.Tensor] = None,
+    max_iter: int = 20,
+    tol: float = 1e-3,
+) -> SolverResult:
+    """B5_euc_wrap_iter: Wrap-corrected iterative Euclidean OLS (no torus score)."""
+    t0 = time.perf_counter()
+    dev = A_f32.device
+    _, k = A_f32.shape
+    r_init = _circular_coherence(b_i64, q)
+
+    xtx = xtx_cache if xtx_cache is not None else _chunked_xtx_f64(A_f32)
+    all_idx = torch.arange(k, device=dev)
+    if secret_type == "binary":
+        p = float(h_cool) / float(k)
+        c0 = torch.full((k,), p, dtype=torch.float64, device=dev)
+    else:
+        c0 = torch.zeros((k,), dtype=torch.float64, device=dev)
+
+    coef, n_iters = _wrap_iter_ols_f64(A_f32, b_i64, q, all_idx, xtx, c0, max_iter=max_iter, tol=tol)
+
+    s_hat = torch.zeros(k, dtype=torch.int64, device=dev)
+    if secret_type == "binary":
+        top_idx = torch.topk(coef, h_cool).indices
+        s_hat[top_idx] = 1
+    else:
+        top_idx = torch.topk(coef.abs(), h_cool).indices
+        s_hat[top_idx] = torch.where(coef[top_idx] >= 0, 1, -1).to(torch.int64)
+
+    res = wrap_q(b_i64 - _matvec_int64(A_f32, s_hat), q)
+    r_fin = _circular_coherence(res, q)
+    return SolverResult(
+        s_hat=s_hat,
+        r_bar_init=r_init,
+        r_bar_final=r_fin,
+        wall_time_sec=time.perf_counter() - t0,
+        extra={"n_iters": float(n_iters)},
+    )
+
+
+def solve_euclidean_dual_stepwise_wrap(
+    A_f32: torch.Tensor,
+    b_i64: torch.Tensor,
+    q: int,
+    h_cool: int,
+    use_dual_algo: bool = True,
+    secret_type: str = "binary",
+    xtx_cache: Optional[torch.Tensor] = None,
+    wrap_max_iter: int = 5,
+    tol: float = 1e-3,
+) -> SolverResult:
+    """B3_wrap: Identical to solve_euclidean_stepwise(Alg. 1), replacing each OLS step with wrap-iter OLS (max 5 iters)."""
+    t0 = time.perf_counter()
+    dev = A_f32.device
+    m, k = A_f32.shape
+    r_init = _circular_coherence(b_i64, q)
+
+    effective_dual = bool(use_dual_algo and secret_type == "binary")
+    xtx_full = xtx_cache if xtx_cache is not None else _chunked_xtx_f64(A_f32)
+
+    g = torch.zeros(k, dtype=torch.int64, device=dev)
+    active = torch.ones(k, dtype=torch.bool, device=dev)
+    b_primal = b_i64.clone()
+    ones = int(h_cool)
+    zeros = int(k - h_cool)
+
+    active_sum = None
+    if effective_dual:
+        active_sum = torch.zeros(m, dtype=torch.int64, device=dev)
+        chunk = 500_000
+        for s in range(0, m, chunk):
+            e = min(s + chunk, m)
+            active_sum[s:e] = A_f32[s:e].to(torch.int64).sum(dim=1)
+
+    while (effective_dual and int(active.sum().item()) > 0) or (
+        (not effective_dual) and int(active.sum().item()) > h_cool
+    ):
+        use_dual = (ones > zeros) and effective_dual
+        active_idx = torch.where(active)[0]
+        n_act = int(active_idx.numel())
+
+        if use_dual:
+            y = wrap_q(active_sum - b_primal, q)
+            p_rem = float(zeros) / float(n_act)
+            c0 = torch.full((n_act,), p_rem, dtype=torch.float64, device=dev)
+        else:
+            y = b_primal
+            if secret_type == "binary":
+                p_rem = float(ones) / float(n_act)
+                c0 = torch.full((n_act,), p_rem, dtype=torch.float64, device=dev)
+            else:
+                c0 = torch.zeros((n_act,), dtype=torch.float64, device=dev)
+
+        xtx_sub = xtx_full[active_idx][:, active_idx]
+        coef, _ = _wrap_iter_ols_f64(A_f32, y, q, active_idx, xtx_sub, c0, max_iter=wrap_max_iter, tol=tol)
+        max_abs = float(coef.abs().max().item())
+        if max_abs > 0.0:
+            coef = coef / max_abs
+
+        j_local = int(torch.argmin(coef.abs()).item())
+        j_global = int(active_idx[j_local].item())
+        active[j_global] = False
+
+        if effective_dual:
+            active_sum -= A_f32[:, j_global].to(torch.int64)
+
+        if use_dual:
+            b_primal = wrap_q(b_primal - A_f32[:, j_global].to(torch.int64), q)
+            g[j_global] = 1
+            ones -= 1
+        else:
+            zeros -= 1
+
+    if not effective_dual:
+        rem_idx = torch.where(active)[0]
+        if secret_type == "binary":
+            g[rem_idx] = 1
+        else:
+            xtx_sub = xtx_full[rem_idx][:, rem_idx]
+            c0 = torch.zeros((int(rem_idx.numel()),), dtype=torch.float64, device=dev)
+            final_coef, _ = _wrap_iter_ols_f64(
+                A_f32, b_primal, q, rem_idx, xtx_sub, c0, max_iter=wrap_max_iter, tol=tol
+            )
+            g[rem_idx] = torch.where(final_coef >= 0, 1, -1).to(torch.int64)
+
+    res = wrap_q(b_i64 - _matvec_int64(A_f32, g), q)
+    r_fin = _circular_coherence(res, q)
+    return SolverResult(s_hat=g, r_bar_init=r_init, r_bar_final=r_fin, wall_time_sec=time.perf_counter() - t0, extra={})
+
+
 def solve_torus_score_dual_stepwise(
     A_f32: torch.Tensor,
     b_i64: torch.Tensor,
