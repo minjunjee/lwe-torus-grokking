@@ -14,22 +14,17 @@
 
 ## 1. Current Project Status (Update This Block After Each Milestone)
 
-- **Current Phase:** `Phase 1 (Pillar 1) 100% COMPLETE + Phase 2 (Pillar 2) Exp 4 Core Complete / Sprint 2 Running on GPU 7`
+- **Current Phase:** `ALL EXPERIMENTS & FIGURES 100% COMPLETE (Phase 1 Pillar 1 + Phase 2 Pillar 2 + Reviewer #2 Follow-Ups Complete)`
 - **Implemented & Verified:**
   - Pillar 1: `src/lwe_data.py`, `src/cool_solvers.py`, `src/run_pillar1.py`, `src/run_exp3b_bkz.py`, `src/run_exp1_centering_ablation.py`
-  - Pillar 2: `src/transformer_lwe.py`, `src/grokking_probes.py`, `src/run_pillar2.py`
-  - Visualization & Tests: `src/plot_figures.py`, `tests/test_sanity.py` (**5/5 PASSED on GPU 7 in 14.09s**), `scripts/run_overnight_tmux.sh`
-  - Documentation & Audit: `docs/01`–`08` (including `docs/08_experimental_findings_and_audit.md`), `RESEARCH_LOG.md`
+  - Pillar 2: `src/transformer_lwe.py`, `src/grokking_probes.py`, `src/run_pillar2.py`, `src/run_exp5b_clean.py`
+  - Visualization & Tests: `src/plot_figures.py`, `tests/test_sanity.py` (**5/5 PASSED on GPU 7 in 14.09s**), `scripts/run_overnight_tmux.sh`, `scripts/run_followup_after_exp7.sh`
+  - Final Synthesis & Audit: `docs/08_experimental_findings_and_audit.md`, `RESEARCH_LOG.md`, `README.md`
 - **Completed & Committed Artifacts:**
-  - `results/summaries/exp1_main.csv` (18,340 rows — Settings A Binary/Ternary + 10M Frontier, Setting B, Setting C + 2-Harmonic Ablation)
-  - `results/summaries/exp1_unknown_h.csv` (240 rows — parameter-free unknown-$h$ recovery)
-  - `results/summaries/exp2_ora_audit.csv` (5,760 rows — full 24-cell ORA augmentation audit)
-  - `results/summaries/exp3_ring_lwe.csv` (3,840 rows — 48-cell Ring-LWE benchmark)
-  - `results/summaries/exp3_real_bkz.csv` (1,560 rows — real `fpylll` BKZ-20 cross-validation, 200,800 samples)
-  - `results/figures/fig1`–`fig4` (`.png` 300 DPI + `.pdf` vector)
-- **Active Remote Pipeline (`cs103-gpu`, detached `tmux` `lwe_research`, `CUDA_VISIBLE_DEVICES=7` ONLY):**
-  - Sprint 2: `exp1_centering_ablation` → remaining `Exp 4` → `exp4_wd_n5` (`N=5` paired WD ablation) → `Exp 5A` → `Exp 5B` → `Exp 6` → `Exp 7` → `fig1`–`fig6`
-- **Hardware Used:** `cs103-gpu` **GPU 7 ONLY** (`NVIDIA RTX PRO 6000 Blackwell Server Edition`, `sm_120`, 96 GB ECC GDDR7, `torch==2.11.0+cu128`, `fpylll==0.6.4`).
+  - Pillar 1: `exp1_main.csv` (18,340 rows), `exp1_unknown_h.csv` (240 rows), `exp1_centering_ablation.csv` (840 rows), `exp1_centering_ablation_tight.csv` (1,260 rows), `exp2_ora_audit.csv` (5,760 rows), `exp3_ring_lwe.csv` (3,840 rows), `exp3_real_bkz.csv` (1,560 rows / 200,800 real BKZ-20 samples)
+  - Pillar 2: `exp4_grokking_trajectories.json` (104 runs incl. `Exp4-WD-N5`), `exp5a_model_scale.json` (18 runs), `exp5b_cool_interference.json` (20 runs), `exp5b_cool_interference_clean.json` (20 runs), `exp6_wb_vs_bb.csv` (970 rows / 194 ckpts), `exp7_end_to_end.csv` (32 rows / 16 runs)
+  - Figures: `results/figures/fig1`–`fig7` (`.png` 300 DPI + `.pdf` vector, all visually verified)
+- **Hardware Used:** `cs103-gpu` **GPU 7 ONLY** (`NVIDIA RTX PRO 6000 Blackwell Server Edition`, `sm_120`, 96 GB ECC GDDR7, `torch==2.11.0+cu128`, `fpylll==0.6.4`). GPU 7 is now completely idle (`0%`, `0 MiB`).
 
 ---
 

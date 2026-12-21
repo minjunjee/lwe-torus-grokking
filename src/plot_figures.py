@@ -470,28 +470,33 @@ def plot_fig6() -> None:
         print("[Plot] Skipping fig6")
         return
 
-    fig, axes = plt.subplots(1, 2, figsize=(13.5, 4.7))
+    fig, axes = plt.subplots(1, 2, figsize=(14.0, 4.8))
 
-    # (a) Exp 6 WB vs BB AUC-ROC & Speedup
+    # (a) Exp 6 WB vs BB on Converged & Transition Checkpoints (val_coherence >= 0.05) + Speedup
     ax0 = axes[0]
     if p6.exists():
         df6 = pd.read_csv(p6)
+        df6_conv = df6[df6["val_coherence"] >= 0.05]
+        if df6_conv.empty:
+            df6_conv = df6
+        n_ck = len(df6_conv) // 5
         methods = ["bb_perturb", "wb_grad", "wb_attn", "wb_pool", "wb_combined"]
         nice = ["BB-Perturb\n(2604.03903)", "WB-Grad\n(Jacobian)", "WB-Attn\n(Key Mass)", "WB-Pool\n(MaxPool)", "WB-Combined\n(Ours)"]
         cols = ["#d62728", "#1f77b4", "#2ca02c", "#ff7f0e", "#6a3d9a"]
-        aucs = [df6[df6["method"] == m]["auc_roc"].mean() for m in methods]
-        recs = [df6[df6["method"] == m]["recovered_15k"].mean() * 100.0 for m in methods]
-        spds = [df6[df6["method"] == m]["speedup_vs_bb"].mean() for m in methods]
+        aucs = [df6_conv[df6_conv["method"] == m]["auc_roc"].mean() for m in methods]
+        recs = [df6_conv[df6_conv["method"] == m]["recovered_15k"].mean() * 100.0 for m in methods]
+        spds = [df6_conv[df6_conv["method"] == m]["speedup_vs_bb"].mean() for m in methods]
+        ms_t = [df6_conv[df6_conv["method"] == m]["wall_time_ms"].mean() for m in methods]
         x = np.arange(len(methods))
         b1 = ax0.bar(x - 0.18, [a * 100.0 for a in aucs], width=0.34, color=cols, alpha=0.88, label="Mean AUC-ROC (%)")
-        b2 = ax0.bar(x + 0.18, recs, width=0.34, color=cols, alpha=0.45, hatch="//", edgecolor="#222222", label="Recovered ≤15k (%)")
-        for idx, (bar, sp) in enumerate(zip(b1, spds)):
-            ax0.text(x[idx], max(aucs[idx] * 100.0, recs[idx]) + 2.5, f"{sp:.1f}×", ha="center", fontsize=8.5, fontweight="bold")
+        ax0.bar(x + 0.18, recs, width=0.34, color=cols, alpha=0.45, hatch="//", edgecolor="#222222", label="Recovered ≤15k (%)")
+        for idx, (sp, tm) in enumerate(zip(spds, ms_t)):
+            ax0.text(x[idx], max(aucs[idx] * 100.0, recs[idx]) + 2.2, f"{sp:.1f}×\n({tm:.0f}ms)", ha="center", va="bottom", fontsize=7.8, fontweight="bold")
         ax0.set_xticks(x)
         ax0.set_xticklabels(nice, fontsize=8.5)
-        ax0.set_ylim(0, 114)
-        ax0.set_ylabel("Score (%)  [Label = Speedup vs. BB]")
-        ax0.set_title("(a) Exp 6: White-Box XAI vs. Black-Box Distinguisher")
+        ax0.set_ylim(0, 120)
+        ax0.set_ylabel("Score (%)  [Top = Speedup & Latency]")
+        ax0.set_title(f"(a) Exp 6: WB vs. BB (Grokked & Transition, N={n_ck} ckpts)")
         ax0.legend(loc="lower right", frameon=True)
 
     # (b) Exp 7 End-to-End Integrated Pipeline Comparison
@@ -499,22 +504,70 @@ def plot_fig6() -> None:
     if p7.exists():
         df7 = pd.read_csv(p7)
         groups = df7.groupby(["case", "h_cool", "pipeline"])["full_exact"].mean().unstack() * 100.0
-        labels = [f"{c.replace('synthetic_', '')}\nh_cool={h}" for c, h in groups.index]
+        ms_grp = df7.groupby(["case", "h_cool", "pipeline"])["stage1_ms"].mean().unstack()
+        s2_grp = df7.groupby(["case", "h_cool", "pipeline"])["stage2_sec"].mean().unstack()
+        labels = [f"{c.replace('synthetic_', '').replace('_showcase', '')}\nh_cool={h}" for c, h in groups.index]
         x = np.arange(len(labels))
         w = 0.34
         if "baseline_bb_euc" in groups.columns:
             ax1.bar(x - w / 2, groups["baseline_bb_euc"].values, width=w, color="#d62728", label="Baseline (BB + Euc-Dual-SW)")
         if "proposed_wb_torus" in groups.columns:
-            ax1.bar(x + w / 2, groups["proposed_wb_torus"].values, width=w, color="#6a3d9a", label="Proposed (WB-Combined + Torus-Hybrid)")
+            bars_p = ax1.bar(x + w / 2, groups["proposed_wb_torus"].values, width=w, color="#6a3d9a", label="Proposed (WB-Combined + Torus-Hybrid)")
+            for idx, key in enumerate(groups.index):
+                val_p = groups.loc[key, "proposed_wb_torus"]
+                val_b = groups.loc[key, "baseline_bb_euc"]
+                sp1 = ms_grp.loc[key, "baseline_bb_euc"] / max(ms_grp.loc[key, "proposed_wb_torus"], 1e-6)
+                ax1.text(x[idx] + w / 2, val_p + 2.5, f"{val_p:.0f}%\n(WB {sp1:.1f}×)", ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#4a1f7a")
+                ax1.text(x[idx] - w / 2, val_b + 2.5, f"{val_b:.0f}%", ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#a31515")
         ax1.set_xticks(x)
         ax1.set_xticklabels(labels, fontsize=8.5)
-        ax1.set_ylim(0, 112)
+        ax1.set_ylim(0, 120)
         ax1.set_ylabel("Full End-to-End Exact Recovery (%)")
-        ax1.set_title("(b) Exp 7: End-to-End Cruel + Cool Benchmark")
+        ax1.set_title("(b) Exp 7: End-to-End Cruel + Cool Pipeline")
         ax1.legend(loc="upper right", frameon=True)
 
     fig.tight_layout()
     _save(fig, "fig6_wb_vs_bb_and_e2e")
+
+
+def plot_fig7() -> None:
+    """Reviewer #2 Centering Decomposition Figure (Setting A m=500K Dense Binary + Setting C m=500K)."""
+    p = Path("results/summaries/exp1_centering_ablation_tight.csv")
+    if not p.exists():
+        print("[Plot] Skipping fig7 (exp1_centering_ablation_tight.csv not found)")
+        return
+    df = pd.read_csv(p)
+    fig, axes = plt.subplots(1, 2, figsize=(13.5, 4.6))
+
+    c_styles = [
+        ("B3_euc_dual_uncentered",    "B3: Euc-Dual (uncentered, 2604.03903)", "#7f7f7f", ":",  "o"),
+        ("B3_euc_dynamic_centered",   "B3-Centered: Optimal Dynamic Euc OLS",  "#d62728", "--", "s"),
+        ("P1_torus_dynamic_centered", "P1-Centered: Dynamic Torus Von Mises",  "#2ca02c", "-",  "^"),
+        ("P3_joint_torus",            "P3: Joint-Torus (c=0 init)",            "#1f77b4", "-.", "P"),
+        ("P4_torus_hybrid",           "P4: Torus-Hybrid",                      "#6a3d9a", "-",  "X"),
+    ]
+    panels = [
+        (axes[0], "setting_A_m500K_dense", "(a) Setting A Tight Budget (k=222, m=500K, p → 0.50)"),
+        (axes[1], "setting_C_sc030_m500K", "(b) Setting C Heavy Wrap-Around (k=128, σ_cool=0.30, m=500K)"),
+    ]
+    for ax, cfg_name, title in panels:
+        sub = df[df["config"] == cfg_name]
+        if sub.empty:
+            continue
+        for mname, lbl, col, ls, mk in c_styles:
+            ms = sub[sub["method"] == mname]
+            if ms.empty:
+                continue
+            g = ms.groupby("h_cool")["exact_recovery"].mean().reset_index()
+            ax.plot(g["h_cool"], g["exact_recovery"] * 100.0, label=lbl, color=col, ls=ls, marker=mk, lw=2.2, ms=6.0)
+        ax.set_xlabel(r"Binary Cool Hamming Weight $h_{\mathrm{cool}}$")
+        ax.set_ylabel("Exact Recovery Rate (%) [20 seeds]")
+        ax.set_ylim(-5, 107)
+        ax.set_title(title)
+        ax.legend(loc="lower left", frameon=True, fontsize=7.8)
+
+    fig.tight_layout()
+    _save(fig, "fig7_centering_decomposition")
 
 
 def main() -> None:
@@ -526,6 +579,7 @@ def main() -> None:
         plot_fig1()
         plot_fig2()
         plot_fig3()
+        plot_fig7()
     if args.pillar in ("2", "all"):
         plot_fig4()
         plot_fig5()

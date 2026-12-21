@@ -126,6 +126,19 @@
 
 ---
 
+## Entry 7 — Final Sprint 2 & Option B Complete (`Centering Tight`, `Exp4-WD-N5`, `Exp 5A`, `Exp 5B / 5B-Clean`, `Exp 6`, `Exp 7`, Figures 1–7)
+- **Date:** 2026-12-21
+- **Hardware:** `cs103-gpu` GPU 7 ONLY (`CUDA_VISIBLE_DEVICES=7`, RTX PRO 6000 Blackwell, TF32 matmul + exact `float64` angle projection)
+- **Artifacts Completed:** `exp1_centering_ablation.csv`, `exp1_centering_ablation_tight.csv`, `exp4_grokking_trajectories.json` (104 runs), `exp5a_model_scale.json` (18 runs), `exp5b_cool_interference.json` (20 runs), `exp5b_cool_interference_clean.json` (20 runs), `exp6_wb_vs_bb.csv` (194 ckpts / 970 rows), `exp7_end_to_end.csv` (16 runs / 32 rows), and Figures `fig1`–`fig7` (`.png` + `.pdf`).
+- **Headline Final Findings & Self-Corrections:**
+  1. **`Exp 1 Centering Ablation (m=2M & Tight m=500K, Fig. 7)`:** Disentangled `2604.03903` Alg. 1 into 3 flaws (uncentered binary shift + backward zero-elimination + $\pi^2/6$ Euclidean sawtooth loss). At `m=2M`, `B3-Dynamic-Centered` reaches `100%` through `h=76` (`1.25s`), while `P3` is `4.1×` faster (`0.30s`) and `P1-Centered` is `2.0×` faster (`0.62s`). At **tight `m=500K` (`h=60..111` dense binary & Setting C `σ=0.30`)**, `P1-Centered` strictly beats `B3-Centered` by **`+30%` to `+55%`** (`h=76: 80% vs 50%`, `h=90: 55% vs 0%`, `h=111 [50% dense]: 35% vs 0%`; Setting C `h=60: 100% vs 85%`), proving pure circular Torus superiority even against the optimal centered Euclidean rival!
+  2. **`Exp4-WD-N5` Self-Correction (`N=5` paired seeds at `R=100, h=4, σ=3`):** `wd = 0.0` grokked **`3/5`** (`val_coh = 0.983–0.997, A_wb = 1`) vs `wd = 0.01` grokked **`2/5`** (`0.9995`), overturning the preliminary `N=2` assumption! True causal driver is **data repetition $R > 1$** (`R=1`: `0/14` across `Exp 4 + 5A`; `R ≥ 4`: `25/59 = 42.4%`, $p < 0.001$), with high repetition exhibiting a stochastic basin bifurcation between Clock-circuit generalization and partial memorization (`train ≈ 0.58, val ≈ 0.00`).
+  3. **`Exp 5A` (Model-Scale Stagnation, Fig. 5(a)):** `R=1` yields `0/3` across `small (2L, d=128)`, `base (4L, d=256)`, and `large (8L, d=512)` (step-5k gradient SNR actually drops with size: `10.1 → 4.8 → 2.0`, `pos_emb` support ratio `~1.0×`). At `R=20`, `small` already groks `2/3` (`pos_emb` ratio `15.0×`), confirming a data-side statistical bottleneck rather than model capacity.
+  4. **`Exp 5B` & `Exp 5B-Clean` (Cool-Bit Co-Learning & Regime-Dependent `Emb3`, Fig. 5(b)):** In calibrated `h_cruel=3, σ_e=0.20`, transformers **co-learn cool bits**, beating the cruel-only oracle coherence $e^{-\gamma_{\text{cool}+\epsilon}}$ by up to `4×` (`0.896` vs `0.233` at `h_cool=16`) before collapsing at `h_cool=24..32`. In this learnable-cool regime `Emb3=False` outperforms `Emb3=True` (`4/4` vs `1/4` at `h_cool=8,16`), whereas in high-noise unlearnable-cool `Exp 5B` (`σ_e=0.80`), `Emb3=True` marginally improves cruel AUC (`0.584` vs `0.482`).
+  5. **`Exp 6` (`194` ckpts) & `Exp 7` (`16` runs, Fig. 6):** On all 18 grokked/transition checkpoints (`Exp 6`), `WB-Grad`/`WB-Combined` match `BB-Perturb` (`AUC = 1.000, A = 1`) at **`18.5×` speedup (`31.4 ms` vs `581.6 ms`)**. On `Exp 7` `synthetic_n256_showcase` (`h_cool ∈ {45, 52}`), `Proposed (WB + Torus-Hybrid)` achieves **`2/6` full 256-bit recovery (`100%` conditional on Stage 1, `7.7×` faster Stage 1, `2.3×` faster Stage 2)** vs **`0/6 (0%)`** for `Baseline (BB + Euc-Dual-SW)`.
+
+---
+
 <!-- Template for subsequent entries:
 
 ## Entry N — [Experiment / Milestone Name]
